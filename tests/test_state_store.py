@@ -1,6 +1,16 @@
 from agent_dashboard.state_store import StateStore
 
 
+def test_load_missing_file_returns_empty(tmp_path):
+    assert StateStore(tmp_path / "nope.json").load() == []
+
+
+def test_load_corrupt_json_returns_empty(tmp_path):
+    p = tmp_path / "state.json"
+    p.write_text("{not json", encoding="utf-8")
+    assert StateStore(p).load() == []
+
+
 def test_upsert_and_reload(tmp_path):
     p = tmp_path / "state.json"
     s = StateStore(p)

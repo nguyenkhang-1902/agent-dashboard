@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 
 
@@ -13,7 +14,9 @@ class StateStore:
             return []
 
     def save(self, records: list[dict]) -> None:
-        self.path.write_text(json.dumps(records, indent=2), encoding="utf-8")
+        tmp = self.path.with_name(self.path.name + ".tmp")
+        tmp.write_text(json.dumps(records, indent=2), encoding="utf-8")
+        os.replace(tmp, self.path)
 
     def upsert(self, record: dict) -> None:
         records = [r for r in self.load() if r["agent_id"] != record["agent_id"]]
