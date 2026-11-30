@@ -9,13 +9,14 @@ let selected = null;
 
 const $ = (id) => document.getElementById(id);
 
-async function api(path, body) {
-  const res = await fetch(path, {
-    method: body === undefined && !path.endsWith("/stop") && !path.endsWith("/resume") ? "GET" : "POST",
-    headers: { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  return res;
+async function post(url, body, quietStatuses = []) {
+  try {
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+    if (!r.ok && !quietStatuses.includes(r.status)) alert("Lỗi: " + r.status + " " + (await r.text()));
+    return r;
+  } catch (e) {
+    alert("Lỗi mạng: " + e);
+  }
 }
 
 function logLine(id, text, cls) {
@@ -66,7 +67,7 @@ function renderBoard() {
     cost.textContent = "$" + (a.cost_usd || 0).toFixed(4);
     meta.append(badge, cost);
     card.append(task, meta);
-    if (a.status === "paused") card.append(button("Resume", () => api(`/agents/${id}/resume`, {})));
+    if (a.status === "paused") card.append(button("Resume", () => post(`/agents/${id}/resume`)));
     if (a.status === "waiting_permission") card.append(permButtons(id));
     card.onclick = () => openDetail(id);
     board.appendChild(card);
@@ -100,9 +101,11 @@ function permButtons(id) {
 }
 
 async function answerPermission(id, allow) {
-  pending.delete(id);
-  await api(`/agents/${id}/permission`, { allow });
-  renderDetailControls();
+  const r = await post(`/agents/${id}/permission`, { allow });
+  if (r && r.ok) {
+    pending.delete(id);
+    renderDetailControls();
+  }
 }
 
 function openDetail(id) {
@@ -130,6 +133,10 @@ function handle(ev) {
     case "snapshot":
       agents.clear();
       (ev.agents || []).forEach(upsert);
+      if (selected && !agents.has(selected)) {
+        selected = null;
+        $("detail").classList.remove("open");
+      }
       renderBoard();
       break;
     case "agent_created":
@@ -161,7 +168,7 @@ function handle(ev) {
 
 async function refresh() {
   try {
-    const res = await api("/agents");
+    const res = await fetch("/agents");
     if (!res.ok) return;
     (await res.json()).forEach(upsert);
     renderBoard();
@@ -178,9 +185,9 @@ function connect() {
 $("new-agent").onclick = async () => {
   const task = prompt("Giao việc gì cho nhân viên mới?");
   if (!task) return;
-  const res = await api("/agents", { task });
+  const res = await post("/agents", { task }, [409]);
+  if (!res) return;
   if (res.status === 409) alert("Đã đủ số agent tối đa (đủ 3 agent). Hãy dừng bớt một agent.");
-  else if (!res.ok) alert("Không tạo được agent: HTTP " + res.status);
 };
 
 $("chat").onsubmit = async (e) => {
@@ -190,10 +197,10 @@ $("chat").onsubmit = async (e) => {
   if (!text || !selected) return;
   input.value = "";
   logLine(selected, `\n> ${text}\n`, "tool");
-  await api(`/agents/${selected}/message`, { text });
+  await post(`/agents/${selected}/message`, { text });
 };
-$("stop").onclick = () => selected && api(`/agents/${selected}/stop`, {});
-$("resume").onclick = () => selected && api(`/agents/${selected}/resume`, {});
+$("stop").onclick = () => selected && post(`/agents/${selected}/stop`);
+$("resume").onclick = () => selected && post(`/agents/${selected}/resume`);
 $("allow").onclick = () => selected && answerPermission(selected, true);
 $("deny").onclick = () => selected && answerPermission(selected, false);
 $("close").onclick = () => { selected = null; $("detail").classList.remove("open"); renderBoard(); };
