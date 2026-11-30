@@ -17,18 +17,26 @@ pytest                      # chạy unit test (không cần API key)
 
 ## Cấu hình
 
-Copy `.env.example` thành `.env` rồi điền key:
+App chỉ đọc **biến môi trường của shell**. Không có cơ chế nạp file `.env` tự động. File `.env.example` ở root chỉ là template để tham khảo tên biến; bạn phải export giá trị trong shell trước khi chạy.
 
 | Biến | Bắt buộc | Mặc định | Ý nghĩa |
 |---|---|---|---|
 | `ANTHROPIC_API_KEY` | Có | — | Thiếu thì app dừng ngay khi khởi động (fail-fast) |
 | `MAX_AGENTS` | Không | `3` | Số agent tối đa chạy cùng lúc |
-| `COST_WARN` | Không | `1.0` | Ngưỡng USD cảnh báo (xem lưu ý bên dưới) |
+| `COST_WARN` | Không | `1.0` | Dự phòng — hiện UI cố định ngưỡng cảnh báo ở $1.0, biến này chưa có tác dụng |
 | `PORT` | Không | `8787` | Cổng HTTP |
 
-> ⚠️ Không commit `.env` hoặc key thật. `.env` đã nằm trong `.gitignore`.
+Ví dụ export trong shell:
 
-> Lưu ý: app đọc cấu hình từ **biến môi trường của shell**, chưa tự nạp `.env` (không có `python-dotenv`). Trước khi chạy, export các biến đó trong shell (ví dụ PowerShell: `$env:ANTHROPIC_API_KEY = "..."`; bash: `export ANTHROPIC_API_KEY=...`).
+```powershell
+$env:ANTHROPIC_API_KEY = "sk-..."   # PowerShell
+```
+
+```bash
+export ANTHROPIC_API_KEY="sk-..."   # bash
+```
+
+> ⚠️ Không commit key thật vào repo. File `.env` đã được liệt kê trong `.gitignore`, nhưng app không đọc nó, nên đừng tin rằng đặt key vào `.env` là đủ.
 
 ## Chạy
 
