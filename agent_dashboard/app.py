@@ -6,6 +6,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from agent_dashboard.manager import TooManyAgents
+from agent_dashboard.worker import AgentBusy
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -67,7 +68,10 @@ def create_app(manager) -> FastAPI:
 
     @app.post("/agents/{agent_id}/message")
     async def send_message(agent_id: str, body: MessageBody):
-        await worker_or_404(agent_id).send(body.text)
+        try:
+            await worker_or_404(agent_id).send(body.text)
+        except AgentBusy:
+            raise HTTPException(409, "agent đang bận, chờ tới lượt bạn")
         return {"ok": True}
 
     @app.post("/agents/{agent_id}/permission")

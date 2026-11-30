@@ -30,7 +30,7 @@ class RealClient:
         await self._client.connect()
 
     async def _bridge(self, tool_name, input_data, context):
-        allow = await self.permission_handler(tool_name, input_data) if self.permission_handler else True
+        allow = await self.permission_handler(tool_name, input_data) if self.permission_handler else False
         return PermissionResultAllow() if allow else PermissionResultDeny()
 
     async def query(self, prompt: str) -> None:

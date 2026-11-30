@@ -56,3 +56,12 @@ def test_websocket_snapshot_then_events():
             aid=cl.post("/agents", json={"task":"do X"}).json()["agent_id"]
             ev=ws.receive_json()
             assert ev["type"]=="agent_created" and ev["agent_id"]==aid
+
+
+def test_message_to_busy_agent_returns_409():
+    from agent_dashboard.types import AgentStatus
+    mgr=AgentManager(lambda resume=None: FakeClient([]), MemStore(), None, CostAggregator())
+    with TestClient(create_app(mgr)) as cl:
+        aid=cl.post("/agents", json={"task":"x"}).json()["agent_id"]
+        mgr.get(aid).status=AgentStatus.WORKING
+        assert cl.post(f"/agents/{aid}/message", json={"text":"y"}).status_code==409

@@ -45,3 +45,13 @@ async def test_connect_failure_sets_error():
     await w.start()
     assert w.status == AgentStatus.ERROR
     assert any(e["type"] == "error" for e in events)
+
+
+async def test_send_while_busy_raises_agent_busy():
+    import pytest
+    from agent_dashboard.worker import AgentBusy
+    async def emit(ev): ...
+    w = AgentWorker("a1", "do X", FakeClient([]), emit, CostStub())
+    w.status = AgentStatus.WORKING
+    with pytest.raises(AgentBusy):
+        await w.send("hi")

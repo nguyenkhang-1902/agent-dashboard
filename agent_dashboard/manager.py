@@ -20,7 +20,11 @@ class AgentManager:
         self._tasks: dict[str, asyncio.Task] = {}  # strong refs so tasks aren't GC'd
 
     def _launch(self, agent_id: str, task: str, resume: str | None) -> None:
-        worker = AgentWorker(agent_id, task, self.client_factory(resume=resume), self.emit, self.cost)
+        async def persist(session_id, status):
+            self._record(agent_id, task, session_id, status.value)
+
+        worker = AgentWorker(agent_id, task, self.client_factory(resume=resume),
+                             self.emit, self.cost, persist=persist)
         self._workers[agent_id] = worker
         self._tasks[agent_id] = asyncio.create_task(worker.start())
 

@@ -1,19 +1,26 @@
 import asyncio
+from typing import Awaitable, Callable
 
 from agent_dashboard.types import (
     AgentStatus, AssistantText, ToolUse, TurnResult, make_event,
 )
 
+class AgentBusy(Exception):
+    pass
+
+
 SAFE_TOOLS = {"Read", "Edit", "Write", "Glob", "Grep", "TodoWrite"}
 
 
 class AgentWorker:
-    def __init__(self, agent_id: str, task: str, client, emit, cost):
+    def __init__(self, agent_id: str, task: str, client, emit, cost,
+                 persist: Callable[[str | None, AgentStatus], Awaitable[None]] | None = None):
         self.agent_id = agent_id
         self.task = task
         self.client = client
         self.emit = emit
         self.cost = cost
+        self._persist = persist
         self.status = AgentStatus.STARTING
         self.transcript: list[dict] = []
         self.error: str | None = None
@@ -56,6 +63,8 @@ class AgentWorker:
             await self._fail(e)
 
     async def send(self, text: str) -> None:
+        if self.status not in (AgentStatus.WAITING_INPUT, AgentStatus.ERROR):
+            raise AgentBusy(f"agent {self.agent_id} is {self.status.value}")
         try:
             await self.client.query(text)
             await self._set_status(AgentStatus.WORKING)
@@ -98,3 +107,5 @@ class AgentWorker:
                 await self._set_status(AgentStatus.WAITING_INPUT)
             else:
                 await self._set_status(AgentStatus.ERROR)
+            if self._persist is not None:
+                await self._persist(self.client.session_id, self.status)

@@ -66,3 +66,16 @@ async def test_stop_removes_agent_and_record():
     aid=await mgr.create("t1")
     await mgr.stop(aid)
     assert mgr.list()==[] and store.recs==[]
+
+
+async def test_turn_result_persists_real_session_id_and_status():
+    import asyncio
+    from agent_dashboard.types import TurnResult
+    async def emit(ev): ...
+    store=MemStore()
+    script=[TurnResult("real-sess",0.01,1,1,"success")]
+    mgr=AgentManager(lambda resume=None: FakeClient(script), store, emit, CostAggregator())
+    aid=await mgr.create("t1")
+    await mgr._tasks[aid]
+    rec=next(r for r in store.recs if r["agent_id"]==aid)
+    assert rec["session_id"]=="real-sess" and rec["last_status"]=="waiting_input"
