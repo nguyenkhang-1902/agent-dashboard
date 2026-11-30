@@ -1,0 +1,65 @@
+from agent_dashboard.types import (
+    AgentStatus, AssistantText, ToolUse, TurnResult, make_event,
+)
+
+
+class AgentWorker:
+    def __init__(self, agent_id: str, task: str, client, emit, cost):
+        self.agent_id = agent_id
+        self.task = task
+        self.client = client
+        self.emit = emit
+        self.cost = cost
+        self.status = AgentStatus.STARTING
+        self.transcript: list[dict] = []
+        self.error: str | None = None
+
+    async def _set_status(self, status: AgentStatus) -> None:
+        self.status = status
+        await self.emit(make_event("status_change", self.agent_id, status=status.value))
+
+    async def start(self) -> None:
+        await self._set_status(AgentStatus.STARTING)
+        await self.client.connect()
+        await self.client.query(self.task)
+        await self._run()
+
+    async def send(self, text: str) -> None:
+        await self.client.query(text)
+        await self._set_status(AgentStatus.WORKING)
+        await self._run()
+
+    async def stop(self) -> None:
+        await self.client.interrupt()
+        await self.client.disconnect()
+
+    async def _run(self) -> None:
+        try:
+            # consume to the end: never break mid-iteration (breaks async-gen cleanup)
+            async for m in self.client.receive_response():
+                await self._handle(m)
+        except Exception as e:
+            self.error = str(e)
+            await self._set_status(AgentStatus.ERROR)
+            await self.emit(make_event("error", self.agent_id, message=self.error))
+
+    async def _handle(self, m) -> None:
+        if isinstance(m, AssistantText):
+            self.transcript.append({"type": "text", "text": m.text})
+            if self.status != AgentStatus.WORKING:
+                await self._set_status(AgentStatus.WORKING)
+            await self.emit(make_event("text_delta", self.agent_id, text=m.text))
+        elif isinstance(m, ToolUse):
+            self.transcript.append({"type": "tool_use", "name": m.name, "input": m.input})
+            await self.emit(make_event("tool_use", self.agent_id, name=m.name, input=m.input))
+        elif isinstance(m, TurnResult):
+            ok = m.subtype == "success"
+            await self.emit(make_event(
+                "result", self.agent_id, subtype=m.subtype, cost_usd=m.cost_usd,
+                input_tokens=m.input_tokens, output_tokens=m.output_tokens,
+            ))
+            if ok:
+                self.cost.add(self.agent_id, m)
+                await self._set_status(AgentStatus.WAITING_INPUT)
+            else:
+                await self._set_status(AgentStatus.ERROR)
