@@ -1,7 +1,7 @@
 import asyncio
 import uuid
 
-from agent_dashboard.types import AgentView
+from agent_dashboard.types import AgentView, make_event
 from agent_dashboard.worker import AgentWorker
 
 
@@ -36,6 +36,7 @@ class AgentManager:
         agent_id = uuid.uuid4().hex[:8]
         self._launch(agent_id, task, None)
         self._record(agent_id, task, None, self._workers[agent_id].status.value)
+        await self.emit(make_event("agent_created", agent_id, task=task))
         return agent_id
 
     def list(self) -> list[AgentView]:
@@ -60,7 +61,10 @@ class AgentManager:
     async def resume(self, agent_id: str) -> str:
         if len(self._workers) >= self.max_agents:
             raise TooManyAgents(f"max {self.max_agents} agents")
-        rec = next(r for r in self.store.load() if r["agent_id"] == agent_id)
+        rec = next((r for r in self.store.load() if r["agent_id"] == agent_id), None)
+        if rec is None:
+            raise KeyError(agent_id)
         self._launch(agent_id, rec["task_title"], rec["session_id"])
         self._record(agent_id, rec["task_title"], rec["session_id"], "starting")
+        await self.emit(make_event("agent_created", agent_id, task=rec["task_title"]))
         return agent_id

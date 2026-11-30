@@ -15,3 +15,34 @@ async def test_create_enforces_max():
     with pytest.raises(TooManyAgents):
         await mgr.create("t3")
     assert len(mgr.list())==2
+
+
+async def test_create_emits_agent_created():
+    events=[]
+    async def emit(ev): events.append(ev)
+    mgr=AgentManager(lambda resume=None: FakeClient([]), MemStore(), emit, CostAggregator())
+    aid=await mgr.create("t1")
+    created=[e for e in events if e["type"]=="agent_created"]
+    assert len(created)==1 and created[0]["agent_id"]==aid and created[0]["task"]=="t1"
+
+
+async def test_resume_uses_stored_session_id():
+    async def emit(ev): ...
+    calls=[]
+    def factory(resume=None):
+        calls.append(resume); return FakeClient([])
+    store=MemStore()
+    mgr=AgentManager(factory, store, emit, CostAggregator())
+    aid=await mgr.create("t1")
+    await mgr.stop(aid)
+    store.upsert({**store.recs[0], "session_id": "sess-1"})
+    assert await mgr.resume(aid)==aid
+    assert calls==[None,"sess-1"]
+    assert mgr.get(aid) is not None
+
+
+async def test_resume_unknown_id_raises_keyerror():
+    async def emit(ev): ...
+    mgr=AgentManager(lambda resume=None: FakeClient([]), MemStore(), emit, CostAggregator())
+    with pytest.raises(KeyError):
+        await mgr.resume("nope")
