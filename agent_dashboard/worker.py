@@ -1,8 +1,8 @@
+import asyncio
+
 from agent_dashboard.types import (
     AgentStatus, AssistantText, ToolUse, TurnResult, make_event,
 )
-
-import asyncio
 
 SAFE_TOOLS = {"Read", "Edit", "Write", "Glob", "Grep", "TodoWrite"}
 
@@ -18,6 +18,7 @@ class AgentWorker:
         self.transcript: list[dict] = []
         self.error: str | None = None
         self._perm_future: asyncio.Future | None = None
+        self._perm_lock = asyncio.Lock()
         self.client.permission_handler = self._on_permission
 
     async def _set_status(self, status: AgentStatus) -> None:
@@ -32,10 +33,11 @@ class AgentWorker:
     async def _on_permission(self, tool: str, input: dict) -> bool:
         if tool in SAFE_TOOLS:
             return True
-        self._perm_future = asyncio.get_running_loop().create_future()
-        await self._set_status(AgentStatus.WAITING_PERMISSION)
-        await self.emit(make_event("permission_request", self.agent_id, tool=tool, input=input))
-        return await self._perm_future
+        async with self._perm_lock:  # queue concurrent requests: one prompt at a time
+            fut = self._perm_future = asyncio.get_running_loop().create_future()
+            await self._set_status(AgentStatus.WAITING_PERMISSION)
+            await self.emit(make_event("permission_request", self.agent_id, tool=tool, input=input))
+            return await fut
 
     async def resolve_permission(self, allow: bool) -> None:
         fut, self._perm_future = self._perm_future, None
@@ -62,6 +64,9 @@ class AgentWorker:
             await self._fail(e)
 
     async def stop(self) -> None:
+        if self._perm_future is not None and not self._perm_future.done():
+            self._perm_future.set_result(False)  # fail-closed so the awaiter doesn't leak
+            self._perm_future = None
         await self.client.interrupt()
         await self.client.disconnect()
 
