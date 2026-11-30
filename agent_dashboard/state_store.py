@@ -18,6 +18,9 @@ class StateStore:
         tmp.write_text(json.dumps(records, indent=2), encoding="utf-8")
         os.replace(tmp, self.path)
 
+    def remove(self, agent_id: str) -> None:
+        self.save([r for r in self.load() if r["agent_id"] != agent_id])
+
     def upsert(self, record: dict) -> None:
         records = [r for r in self.load() if r["agent_id"] != record["agent_id"]]
         records.append(record)

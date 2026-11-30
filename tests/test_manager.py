@@ -7,6 +7,7 @@ class MemStore:
     def __init__(self): self.recs=[]
     def load(self): return self.recs
     def upsert(self, r): self.recs=[x for x in self.recs if x["agent_id"]!=r["agent_id"]]+[r]
+    def remove(self, aid): self.recs=[x for x in self.recs if x["agent_id"]!=aid]
 
 async def test_create_enforces_max():
     async def emit(ev): ...
@@ -32,13 +33,11 @@ async def test_resume_uses_stored_session_id():
     def factory(resume=None):
         calls.append(resume); return FakeClient([])
     store=MemStore()
+    store.upsert({"agent_id":"old1","task_title":"t1","session_id":"sess-1","last_status":"working"})
     mgr=AgentManager(factory, store, emit, CostAggregator())
-    aid=await mgr.create("t1")
-    await mgr.stop(aid)
-    store.upsert({**store.recs[0], "session_id": "sess-1"})
-    assert await mgr.resume(aid)==aid
-    assert calls==[None,"sess-1"]
-    assert mgr.get(aid) is not None
+    assert await mgr.resume("old1")=="old1"
+    assert calls==["sess-1"]
+    assert mgr.get("old1") is not None
 
 
 async def test_resume_unknown_id_raises_keyerror():
@@ -58,3 +57,12 @@ async def test_list_includes_stored_agents_as_paused_without_duplicating_live():
     aid=await mgr.create("t1")
     ids=[v.agent_id for v in mgr.list()]
     assert sorted(ids)==sorted(["old1",aid]) and ids.count(aid)==1
+
+
+async def test_stop_removes_agent_and_record():
+    async def emit(ev): ...
+    store=MemStore()
+    mgr=AgentManager(lambda resume=None: FakeClient([]), store, emit, CostAggregator())
+    aid=await mgr.create("t1")
+    await mgr.stop(aid)
+    assert mgr.list()==[] and store.recs==[]

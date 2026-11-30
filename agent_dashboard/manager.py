@@ -62,7 +62,7 @@ class AgentManager:
         task = self._tasks.pop(agent_id, None)
         if task is not None:
             task.cancel()
-        self._record(agent_id, worker.task, getattr(worker.client, "session_id", None), "stopped")
+        self.store.remove(agent_id)
 
     async def resume(self, agent_id: str) -> str:
         if len(self._workers) >= self.max_agents:
