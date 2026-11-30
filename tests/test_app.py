@@ -10,6 +10,7 @@ class MemStore:
     def __init__(self): self.recs=[]
     def load(self): return self.recs
     def upsert(self,r): self.recs=[x for x in self.recs if x["agent_id"]!=r["agent_id"]]+[r]
+    def remove(self,aid): self.recs=[x for x in self.recs if x["agent_id"]!=aid]
 
 
 def build(max_agents=3):
