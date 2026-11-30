@@ -41,11 +41,11 @@ def test_unknown_agent_returns_404():
         assert cl.post("/agents/nope/resume").status_code==404
 
 
-def test_stop_removes_agent():
+def test_stop_leaves_agent_paused():
     with TestClient(build()) as cl:
         aid=cl.post("/agents", json={"task":"a"}).json()["agent_id"]
         assert cl.post(f"/agents/{aid}/stop").status_code==200
-        assert cl.get("/agents").json()==[]
+        assert [(a["agent_id"],a["status"]) for a in cl.get("/agents").json()]==[(aid,"paused")]
 
 
 def test_websocket_snapshot_then_events():

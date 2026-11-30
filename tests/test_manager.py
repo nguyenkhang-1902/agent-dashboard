@@ -46,3 +46,15 @@ async def test_resume_unknown_id_raises_keyerror():
     mgr=AgentManager(lambda resume=None: FakeClient([]), MemStore(), emit, CostAggregator())
     with pytest.raises(KeyError):
         await mgr.resume("nope")
+
+
+async def test_list_includes_stored_agents_as_paused_without_duplicating_live():
+    async def emit(ev): ...
+    store=MemStore()
+    store.upsert({"agent_id":"old1","task_title":"old task","session_id":"s","last_status":"working"})
+    mgr=AgentManager(lambda resume=None: FakeClient([]), store, emit, CostAggregator())
+    views=mgr.list()
+    assert [(v.agent_id,v.task,v.status.value,v.cost_usd) for v in views]==[("old1","old task","paused",0.0)]
+    aid=await mgr.create("t1")
+    ids=[v.agent_id for v in mgr.list()]
+    assert sorted(ids)==sorted(["old1",aid]) and ids.count(aid)==1

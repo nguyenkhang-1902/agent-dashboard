@@ -106,3 +106,31 @@ def create_app(manager) -> FastAPI:
     if STATIC_DIR.is_dir():
         app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
     return app
+
+
+def main() -> None:
+    import os
+
+    import uvicorn
+
+    from agent_dashboard.config import Config
+    from agent_dashboard.cost import CostAggregator
+    from agent_dashboard.manager import AgentManager
+    from agent_dashboard.state_store import StateStore
+
+    cfg = Config.from_env()
+    os.environ["ANTHROPIC_API_KEY"] = cfg.anthropic_api_key
+
+    def client_factory(resume=None):
+        from agent_dashboard.sdk_client import RealClient  # lazy: keeps SDK out of tests
+
+        return RealClient(resume=resume)
+
+    manager = AgentManager(
+        client_factory, StateStore(Path("state.json")), None, CostAggregator(), max_agents=cfg.max_agents
+    )
+    uvicorn.run(create_app(manager), host="127.0.0.1", port=cfg.port)
+
+
+if __name__ == "__main__":
+    main()

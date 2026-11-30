@@ -1,7 +1,7 @@
 import asyncio
 import uuid
 
-from agent_dashboard.types import AgentView, make_event
+from agent_dashboard.types import AgentStatus, AgentView, make_event
 from agent_dashboard.worker import AgentWorker
 
 
@@ -40,10 +40,16 @@ class AgentManager:
         return agent_id
 
     def list(self) -> list[AgentView]:
-        return [
+        live = [
             AgentView(w.agent_id, w.task, w.status, self.cost.per_agent(w.agent_id))
             for w in self._workers.values()
         ]
+        paused = [
+            AgentView(r["agent_id"], r["task_title"], AgentStatus.PAUSED, 0.0)
+            for r in self.store.load()
+            if r["agent_id"] not in self._workers
+        ]
+        return live + paused
 
     def get(self, agent_id: str) -> AgentWorker | None:
         return self._workers.get(agent_id)
