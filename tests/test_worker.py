@@ -12,19 +12,36 @@ async def run_worker(script):
     events = []
     async def emit(ev): events.append(ev)
     c = FakeClient(script)
-    w = AgentWorker("a1", "do X", c, emit, CostStub())
+    cost = CostStub()
+    w = AgentWorker("a1", "do X", c, emit, cost)
     await w.start()
-    return w, events
+    return w, events, cost
 
 
 async def test_happy_path_transitions():
-    w, events = await run_worker([AssistantText("hi"), ToolUse("Read", {"p": "x"}),
+    w, events, cost = await run_worker([AssistantText("hi"), ToolUse("Read", {"p": "x"}),
                                   TurnResult("s1", 0.02, 5, 7, "success")])
     types = [e["type"] for e in events]
     assert "text_delta" in types and "tool_use" in types and "result" in types
     assert w.status == AgentStatus.WAITING_INPUT
+    assert len(cost.added) == 1
 
 
 async def test_error_subtype_sets_error():
-    w, _ = await run_worker([TurnResult(None, 0.0, 0, 0, "limit")])
+    w, _, cost = await run_worker([TurnResult(None, 0.0, 0, 0, "limit")])
     assert w.status == AgentStatus.ERROR
+    assert len(cost.added) == 0
+
+
+class RaisingClient(FakeClient):
+    async def connect(self):
+        raise RuntimeError("cli missing")
+
+
+async def test_connect_failure_sets_error():
+    events = []
+    async def emit(ev): events.append(ev)
+    w = AgentWorker("a1", "do X", RaisingClient([]), emit, CostStub())
+    await w.start()
+    assert w.status == AgentStatus.ERROR
+    assert any(e["type"] == "error" for e in events)

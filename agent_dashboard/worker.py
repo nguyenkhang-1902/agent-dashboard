@@ -18,16 +18,27 @@ class AgentWorker:
         self.status = status
         await self.emit(make_event("status_change", self.agent_id, status=status.value))
 
+    async def _fail(self, exc: Exception) -> None:
+        self.error = str(exc)
+        await self._set_status(AgentStatus.ERROR)
+        await self.emit(make_event("error", self.agent_id, message=self.error))
+
     async def start(self) -> None:
-        await self._set_status(AgentStatus.STARTING)
-        await self.client.connect()
-        await self.client.query(self.task)
-        await self._run()
+        try:
+            await self._set_status(AgentStatus.STARTING)
+            await self.client.connect()
+            await self.client.query(self.task)
+            await self._run()
+        except Exception as e:
+            await self._fail(e)
 
     async def send(self, text: str) -> None:
-        await self.client.query(text)
-        await self._set_status(AgentStatus.WORKING)
-        await self._run()
+        try:
+            await self.client.query(text)
+            await self._set_status(AgentStatus.WORKING)
+            await self._run()
+        except Exception as e:
+            await self._fail(e)
 
     async def stop(self) -> None:
         await self.client.interrupt()
@@ -39,9 +50,7 @@ class AgentWorker:
             async for m in self.client.receive_response():
                 await self._handle(m)
         except Exception as e:
-            self.error = str(e)
-            await self._set_status(AgentStatus.ERROR)
-            await self.emit(make_event("error", self.agent_id, message=self.error))
+            await self._fail(e)
 
     async def _handle(self, m) -> None:
         if isinstance(m, AssistantText):
