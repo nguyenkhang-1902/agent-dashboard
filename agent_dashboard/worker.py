@@ -2,6 +2,10 @@ from agent_dashboard.types import (
     AgentStatus, AssistantText, ToolUse, TurnResult, make_event,
 )
 
+import asyncio
+
+SAFE_TOOLS = {"Read", "Edit", "Write", "Glob", "Grep", "TodoWrite"}
+
 
 class AgentWorker:
     def __init__(self, agent_id: str, task: str, client, emit, cost):
@@ -13,6 +17,8 @@ class AgentWorker:
         self.status = AgentStatus.STARTING
         self.transcript: list[dict] = []
         self.error: str | None = None
+        self._perm_future: asyncio.Future | None = None
+        self.client.permission_handler = self._on_permission
 
     async def _set_status(self, status: AgentStatus) -> None:
         self.status = status
@@ -22,6 +28,21 @@ class AgentWorker:
         self.error = str(exc)
         await self._set_status(AgentStatus.ERROR)
         await self.emit(make_event("error", self.agent_id, message=self.error))
+
+    async def _on_permission(self, tool: str, input: dict) -> bool:
+        if tool in SAFE_TOOLS:
+            return True
+        self._perm_future = asyncio.get_running_loop().create_future()
+        await self._set_status(AgentStatus.WAITING_PERMISSION)
+        await self.emit(make_event("permission_request", self.agent_id, tool=tool, input=input))
+        return await self._perm_future
+
+    async def resolve_permission(self, allow: bool) -> None:
+        fut, self._perm_future = self._perm_future, None
+        if fut is None or fut.done():
+            return
+        fut.set_result(allow)
+        await self._set_status(AgentStatus.WORKING)
 
     async def start(self) -> None:
         try:
