@@ -9,3 +9,4 @@ venv/
 # Secrets & runtime state — KHÔNG commit
 .env
 state.json
+agent_uploads/

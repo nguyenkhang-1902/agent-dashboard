@@ -209,7 +209,23 @@ function buildPanel(id) {
   const chat = document.createElement("form"); chat.className = "chat";
   const input = document.createElement("input"); input.placeholder = "Nhắn cho nhân viên..."; input.autocomplete = "off";
   const send = document.createElement("button"); send.className = "primary"; send.textContent = "Gửi";
-  chat.append(input, send);
+  const attach = document.createElement("button"); attach.type = "button"; attach.className = "attach"; attach.textContent = "📎"; attach.title = "Đính kèm file cho agent đọc";
+  const fileInput = document.createElement("input"); fileInput.type = "file"; fileInput.hidden = true;
+  attach.onclick = () => fileInput.click();
+  fileInput.onchange = async () => {
+    const f = fileInput.files[0]; if (!f) return;
+    logLine(id, `\n📎 Đang tải lên ${f.name}…\n`, "tool");
+    const fd = new FormData(); fd.append("file", f);
+    try {
+      const res = await fetch(`/agents/${id}/upload`, { method: "POST", body: fd });
+      if (!res.ok) throw new Error(res.status);
+      const j = await res.json();
+      logLine(id, `📎 Đã đính kèm: ${j.path}\n`, "tool");
+      await post(`/agents/${id}/message`, { text: `Tôi vừa đính kèm một file tại: ${j.path}\nHãy đọc nó nếu cần cho việc tiếp theo.` }, [409]);
+    } catch (e) { logLine(id, `📎 Lỗi tải file: ${e}\n`, "tool"); }
+    fileInput.value = "";
+  };
+  chat.append(input, attach, send, fileInput);
   chat.onsubmit = async (e) => {
     e.preventDefault();
     const text = input.value.trim();

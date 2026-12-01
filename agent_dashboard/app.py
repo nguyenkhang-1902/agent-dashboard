@@ -1,7 +1,8 @@
+import re
 from dataclasses import asdict
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -95,6 +96,20 @@ def create_app(manager) -> FastAPI:
     async def resolve_permission(agent_id: str, body: PermissionBody):
         await worker_or_404(agent_id).resolve_permission(body.allow)
         return {"ok": True}
+
+    @app.post("/agents/{agent_id}/upload")
+    async def upload_file(agent_id: str, file: UploadFile = File(...)):
+        worker_or_404(agent_id)
+        upload_dir = Path("agent_uploads")
+        upload_dir.mkdir(exist_ok=True)
+        safe = re.sub(r"[^\w.\-]", "_", (file.filename or "file"))[:120] or "file"
+        dest = upload_dir / safe
+        i = 1
+        while dest.exists():
+            dest = upload_dir / f"{i}_{safe}"
+            i += 1
+        dest.write_bytes(await file.read())
+        return {"path": str(dest.resolve())}
 
     @app.post("/agents/{agent_id}/progress")
     async def set_progress(agent_id: str, body: ProgressBody):

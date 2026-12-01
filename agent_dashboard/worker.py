@@ -10,7 +10,7 @@ class AgentBusy(Exception):
     pass
 
 
-SAFE_TOOLS = {"Read", "Edit", "Write", "Glob", "Grep", "TodoWrite"}
+SAFE_TOOLS = {"Read", "Edit", "Write", "Glob", "Grep", "TodoWrite", "Skill"}
 
 
 class AgentWorker:

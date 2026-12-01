@@ -23,6 +23,7 @@ class RealClient:
         options = ClaudeAgentOptions(
             resume=self._resume,
             permission_mode="default",
+            skills="all",  # enable the user's skills for the agent (SDK wires Skill tool + setting_sources)
             # Gate tools via a PreToolUse hook: unlike can_use_tool it fires for EVERY tool
             # call regardless of the user's settings. A permissions.allow rule (e.g. Claude
             # Code "Auto mode") would otherwise auto-approve Bash and shadow can_use_tool,
