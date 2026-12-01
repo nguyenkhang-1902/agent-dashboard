@@ -131,3 +131,20 @@ tests/
 | Subprocess injection (prompt chứa ký tự lạ) | truyền prompt qua **argv list** (không shell string), không `shell=True` |
 | Gemini chưa auth | `shutil.which` + bắt lỗi driver → báo rõ, không sập |
 | Tốn token 2 bên | max_turns mặc định thấp (6) + cost hiển thị |
+
+---
+
+## 9. Kết quả smoke thật (2026-12-01) + phát hiện khi làm
+
+**Verify đã đạt:**
+- 65 unit test xanh (turn loop, finalize gate, loop-guard, parse-fail, driver-exception, argv, envelope, clean_err).
+- UI live: tab "👥 Nhóm", form, bong bóng **màu đúng** (Claude tím / Gemini xanh), **lead finalize**, trạng thái "✓ xong sau N lượt", **dừng sạch** — verify nhiều lần.
+- Fail-safe live: Gemini lỗi (timeout/quota) → biến thành message gửi lead → Claude chốt, **không sập** — verify 3 lần.
+- Driver Gemini trả review thật trước khi hết quota: `{"action":"message","to_role":"worker","message":"Mã đơn giản và chính xác."}`, `totalErrors:0`.
+
+**3 bug đã sửa khi smoke (không đoán được từ docs):**
+1. **WinError 2** — `create_subprocess_exec("gemini")` không chạy trên Windows vì `gemini` là npm shim `.CMD`; `CreateProcess` không dò PATHEXT cho bare name → phải dùng **full path** từ `shutil.which`.
+2. **Treo** — flag `-p` đọc cả stdin; server kế thừa stdin không EOF → `stdin=DEVNULL`.
+3. **Plan mode hijack + preview 503** — `--approval-mode plan` ép Gemini vào persona "chỉ lập kế hoạch", từ chối trả lời; model preview mặc định (`gemini-3-flash-preview`) trả **503** rồi retry-backoff timeout → đổi sang **`--approval-mode default` + `-m gemini-2.5-flash`** (GA, ổn định).
+
+**Giới hạn còn lại (ngoài code):** Gemini CLI **free-tier có quota NGÀY**; test nhiều lần hôm nay → `TerminalQuotaError: exhausted daily quota`. Không phải bug — fail-safe xử lý đúng. Multi-turn với Gemini bubble thật sẽ chạy lại khi quota reset. (Gemini Plus của user KHÔNG tự nâng quota CLI — CLI dùng auth/tier riêng.)

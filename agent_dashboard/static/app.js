@@ -17,6 +17,8 @@ const STATUS_LABEL = {
   starting: "đang vào việc", working: "đang làm", waiting_input: "tới lượt bạn",
   waiting_permission: "xin phép", paused: "tạm dừng", error: "lỗi",
 };
+const PROVIDER_COLORS = { claude: "#a78bfa", gemini: "#4285f4" };
+const PROVIDER_LABEL = { claude: "Claude", gemini: "Gemini" };
 const SECTIONS = [
   { key: "needs", label: "Cần bạn", color: "var(--waiting)", states: ["waiting_input", "waiting_permission"] },
   { key: "work", label: "Đang làm", color: "var(--working)", states: ["working", "starting"] },
@@ -329,7 +331,83 @@ function handle(ev) {
       upsert({ agent_id: id, status: "waiting_permission" });
       updatePanel(id); renderRoster();
       break;
+    case "team_step": addTeamBubble(ev); break;
+    case "team_done":
+      $("team-status").textContent = ev.reason === "finalized"
+        ? `✓ Nhóm xong sau ${ev.turns} lượt.` : `Dừng: hết ${ev.turns} lượt (chưa chốt).`;
+      $("team-go").disabled = false;
+      break;
   }
+}
+
+// ---------- team mode ----------
+function addTeamBubble(ev) {
+  const convo = $("team-convo");
+  const b = document.createElement("div");
+  b.className = "tbubble" + (ev.action === "finalize" ? " final" : "");
+  b.style.setProperty("--prov", PROVIDER_COLORS[ev.provider] || "#888");
+  const head = document.createElement("div"); head.className = "thead";
+  const who = `${ev.from_role} (${PROVIDER_LABEL[ev.provider] || ev.provider})`;
+  head.textContent = ev.action === "finalize" ? `${who} · kết quả cuối` : who;
+  if (ev.action !== "finalize" && ev.to_role) {
+    const arr = document.createElement("span"); arr.className = "arrow";
+    arr.textContent = `  → ${ev.to_role}`; head.appendChild(arr);
+  }
+  const msg = document.createElement("div"); msg.className = "tmsg";
+  msg.textContent = ev.final_response || ev.message || "";
+  b.appendChild(head); b.appendChild(msg);
+  convo.appendChild(b);
+  b.scrollIntoView({ behavior: "smooth", block: "end" });
+}
+
+let teamBuilt = false;
+async function buildTeamSetup() {
+  if (teamBuilt) return;
+  teamBuilt = true;
+  let avail = { claude: true, gemini: true };
+  try { avail = await (await fetch("/providers")).json(); } catch (e) { /* offline */ }
+  const mem = $("team-members"); mem.textContent = "";
+  const lead = $("team-lead"); lead.textContent = "";
+  for (const prov of ["claude", "gemini"]) {
+    const lab = document.createElement("label");
+    if (!avail[prov]) lab.className = "off";
+    const cb = document.createElement("input");
+    cb.type = "checkbox"; cb.value = prov; cb.checked = !!avail[prov]; cb.disabled = !avail[prov];
+    cb.dataset.role = prov === "claude" ? "worker" : "reviewer";
+    cb.onchange = syncLeadOptions;
+    const sw = document.createElement("span"); sw.className = "swatch"; sw.style.background = PROVIDER_COLORS[prov];
+    lab.appendChild(cb); lab.appendChild(sw);
+    lab.appendChild(document.createTextNode(` ${PROVIDER_LABEL[prov]}${avail[prov] ? "" : " (chưa cài CLI)"}`));
+    mem.appendChild(lab);
+  }
+  syncLeadOptions();
+}
+function syncLeadOptions() {
+  const lead = $("team-lead"); const prev = lead.value; lead.textContent = "";
+  checkedMembers().forEach(({ role }) => {
+    const o = document.createElement("option"); o.value = role; o.textContent = role; lead.appendChild(o);
+  });
+  if ([...lead.options].some((o) => o.value === prev)) lead.value = prev;
+}
+function checkedMembers() {
+  return [...document.querySelectorAll("#team-members input:checked")]
+    .map((cb) => ({ role: cb.dataset.role, provider: cb.value }));
+}
+async function submitTeam() {
+  const chosen = checkedMembers();
+  const task = $("team-task").value.trim();
+  if (!task) { $("team-status").textContent = "Nhập việc trước đã."; return; }
+  if (chosen.length < 1) { $("team-status").textContent = "Chọn ít nhất 1 thành viên."; return; }
+  const members = {}; chosen.forEach((m) => (members[m.role] = m.provider));
+  const lead = $("team-lead").value || chosen[0].role;
+  const max_turns = Math.max(1, Math.min(12, parseInt($("team-maxturns").value, 10) || 6));
+  $("team-convo").textContent = ""; $("team-go").disabled = true;
+  $("team-status").textContent = "Nhóm đang trao đổi…";
+  try {
+    const r = await fetch("/team", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ task, members, lead, max_turns }) });
+    if (!r.ok) { $("team-status").textContent = "Lỗi: " + (await r.text()); $("team-go").disabled = false; }
+  } catch (e) { $("team-status").textContent = "Không gọi được server."; $("team-go").disabled = false; }
 }
 
 async function refresh() {
@@ -514,19 +592,24 @@ function switchTab(m) {
   mode = m;
   $("tab-agents").classList.toggle("on", m === "agents");
   $("tab-sessions").classList.toggle("on", m === "sessions");
+  $("tab-team").classList.toggle("on", m === "team");
   $("roster").style.display = m === "agents" ? "flex" : "none";
   $("sessions").style.display = m === "sessions" ? "flex" : "none";
+  $("team").style.display = m === "team" ? "flex" : "none";
   $("new-agent").style.display = m === "agents" ? "" : "none";
   document.querySelectorAll("#panels .chat-panel").forEach((p) => {
     const isSess = p.classList.contains("session-panel");
-    p.style.display = (isSess === (m === "sessions")) ? "" : "none";
+    p.style.display = (m !== "team" && isSess === (m === "sessions")) ? "" : "none";
   });
   if (m === "sessions") { pollSessions(); if (!sessPollTimer) sessPollTimer = setInterval(pollSessions, 5000); }
   else if (sessPollTimer) { clearInterval(sessPollTimer); sessPollTimer = null; }
+  if (m === "team") buildTeamSetup();
   updateChrome();
 }
 $("tab-agents").onclick = () => switchTab("agents");
 $("tab-sessions").onclick = () => switchTab("sessions");
+$("tab-team").onclick = () => switchTab("team");
+$("team-go").onclick = submitTeam;
 
 wireSettings();
 switchTab("agents");

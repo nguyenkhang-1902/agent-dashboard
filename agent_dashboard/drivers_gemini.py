@@ -8,15 +8,33 @@ from agent_dashboard.drivers import AgentDriver
 # Probe (Task 0, 2026-12-01): `gemini -p <prompt> -o json` returns an envelope
 #   {"session_id": "...", "response": "<agent text>", "stats": {...}}
 # so the agent's own JSON lives inside .response. Headless runs need
-# GEMINI_CLI_TRUST_WORKSPACE=true, else the CLI forces approval-mode back to
-# "default" (interactive) and hangs. v1 keeps Gemini read-only via plan mode.
+# GEMINI_CLI_TRUST_WORKSPACE=true or the CLI refuses to run non-interactively.
+# Model: gemini-2.5-flash (stable GA) — the CLI's default preview model returns
+# HTTP 503 under load and the retry/backoff blows past the timeout.
+# Approval mode: "default" (NOT "plan"). Plan mode hijacks the model into a
+# "I only make plans" persona that won't answer the review prompt. "default"
+# answers normally and still never auto-approves tools (no unauthorized writes;
+# a stray tool call just stalls to the timeout), so Gemini stays effectively
+# read-only for a conversational reviewer.
+
+DEFAULT_MODEL = "gemini-2.5-flash"
 
 
 def build_argv(prompt: str, model: str | None = None) -> list[str]:
-    argv = ["gemini", "-p", prompt, "-o", "json", "--approval-mode", "plan"]
+    argv = ["gemini", "-p", prompt, "-o", "json", "--approval-mode", "default"]
     if model:
         argv += ["-m", model]
     return argv
+
+
+def resolve_gemini_exe() -> str:
+    # Must use the FULL path: on Windows `gemini` is an npm shim (gemini.CMD) and
+    # CreateProcess (create_subprocess_exec) won't resolve PATHEXT for a bare name.
+    # The full .CMD path launches fine with no shell/cmd wrapper (keeps argv injection-safe).
+    exe = shutil.which("gemini")
+    if exe is None:
+        raise RuntimeError("gemini CLI chưa cài / chưa trên PATH")
+    return exe
 
 
 def _loads_loose(s: str):
@@ -31,6 +49,16 @@ def _loads_loose(s: str):
     return None
 
 
+def clean_err(stderr: str) -> str:
+    # drop the CLI's cosmetic warnings so the real error reaches the user
+    lines = [ln for ln in stderr.splitlines()
+             if ln.strip() and not ln.startswith(("Warning:", "Ripgrep"))]
+    msg = " ".join(lines).strip() or stderr.strip()
+    if "quota" in msg.lower():
+        return "Gemini hết quota ngày (model gemini-2.5-flash) — thử lại sau khi quota reset."
+    return msg[:300]
+
+
 def extract_text(raw_stdout: str) -> str:
     raw = raw_stdout.strip()
     obj = _loads_loose(raw)
@@ -42,16 +70,17 @@ def extract_text(raw_stdout: str) -> str:
 class GeminiCliDriver(AgentDriver):
     provider = "gemini"
 
-    def __init__(self, model: str | None = None, timeout: float = 120.0):
+    def __init__(self, model: str | None = DEFAULT_MODEL, timeout: float = 120.0):
         self.model = model
         self.timeout = timeout
 
     async def run(self, prompt: str) -> str:
-        if shutil.which("gemini") is None:
-            raise RuntimeError("gemini CLI chưa cài / chưa trên PATH")
+        argv = build_argv(prompt, self.model)
+        argv[0] = resolve_gemini_exe()  # full path (Windows .CMD shim won't launch by bare name)
         env = {**os.environ, "GEMINI_CLI_TRUST_WORKSPACE": "true"}
         proc = await asyncio.create_subprocess_exec(
-            *build_argv(prompt, self.model),
+            *argv,
+            stdin=asyncio.subprocess.DEVNULL,  # -p also reads stdin; give it EOF or it hangs
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             env=env,
@@ -62,5 +91,5 @@ class GeminiCliDriver(AgentDriver):
             proc.kill()
             raise RuntimeError(f"gemini timeout sau {self.timeout}s")
         if proc.returncode != 0:
-            raise RuntimeError(f"gemini lỗi: {err.decode(errors='replace')[:300]}")
+            raise RuntimeError(f"gemini lỗi: {clean_err(err.decode(errors='replace'))}")
         return extract_text(out.decode(errors="replace"))

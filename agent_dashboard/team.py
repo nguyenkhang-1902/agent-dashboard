@@ -59,7 +59,7 @@ class TeamRuntime:
             f"TASK gốc: {task}\n"
             f"Lịch sử trao đổi:\n{hist or '(chưa có)'}\n"
             f"Người gửi lượt này: {sender}.\n"
-            'CHỈ trả JSON một dòng, không giải thích ngoài JSON: '
+            'Không dùng bất kỳ tool nào; chỉ suy luận rồi trả JSON một dòng, không giải thích ngoài JSON: '
             '{"action":"message"|"finalize","to_role":"<role nhận>","message":"<gửi agent kia>",'
             '"final_response":"<kết quả cuối, chỉ khi finalize>"}. '
             f'Chỉ lead ("{self.lead}") được "finalize" để kết thúc.'
