@@ -29,10 +29,30 @@ class AgentManager:
         self._tasks[agent_id] = asyncio.create_task(worker.start())
 
     def _record(self, agent_id: str, task: str, session_id, status: str) -> None:
+        w = self._workers.get(agent_id)
         self.store.upsert({
             "agent_id": agent_id, "task_title": task,
             "session_id": session_id, "last_status": status,
+            "turns": w.turns if w else 0,
+            "work_seconds": w.work_seconds if w else 0.0,
+            "progress": w.progress if w else 0,
         })
+
+    async def set_progress(self, agent_id: str, pct: int) -> None:
+        pct = max(0, min(100, int(pct)))
+        w = self._workers.get(agent_id)
+        if w is not None:
+            w.progress = pct
+            self._record(agent_id, w.task, w.client.session_id, w.status.value)
+            await self.emit(make_event("status_change", agent_id, status=w.status.value))
+            return
+        for r in self.store.load():  # paused agent: update the stored record directly
+            if r["agent_id"] == agent_id:
+                r["progress"] = pct
+                self.store.upsert(r)
+                await self.emit(make_event("status_change", agent_id, status="paused"))
+                return
+        raise KeyError(agent_id)
 
     async def create(self, task: str) -> str:
         if len(self._workers) >= self.max_agents:
@@ -45,11 +65,14 @@ class AgentManager:
 
     def list(self) -> list[AgentView]:
         live = [
-            AgentView(w.agent_id, w.task, w.status, self.cost.per_agent(w.agent_id))
+            AgentView(w.agent_id, w.task, w.status,
+                      self.cost.per_agent(w.agent_id), self.cost.tokens_for(w.agent_id),
+                      w.turns, w.work_seconds, w.progress)
             for w in self._workers.values()
         ]
         paused = [
-            AgentView(r["agent_id"], r["task_title"], AgentStatus.PAUSED, 0.0)
+            AgentView(r["agent_id"], r["task_title"], AgentStatus.PAUSED, 0.0, 0,
+                      r.get("turns", 0), r.get("work_seconds", 0.0), r.get("progress", 0))
             for r in self.store.load()
             if r["agent_id"] not in self._workers
         ]
@@ -74,6 +97,10 @@ class AgentManager:
         if rec is None:
             raise KeyError(agent_id)
         self._launch(agent_id, rec["task_title"], rec["session_id"])
+        w = self._workers[agent_id]  # restore accumulated metrics onto the new worker
+        w.turns = rec.get("turns", 0)
+        w.work_seconds = rec.get("work_seconds", 0.0)
+        w.progress = rec.get("progress", 0)
         self._record(agent_id, rec["task_title"], rec["session_id"], "starting")
         await self.emit(make_event("agent_created", agent_id, task=rec["task_title"]))
         return agent_id

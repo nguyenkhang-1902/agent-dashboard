@@ -41,6 +41,10 @@ class PermissionBody(BaseModel):
     allow: bool
 
 
+class ProgressBody(BaseModel):
+    progress: int
+
+
 def create_app(manager) -> FastAPI:
     app = FastAPI()
     hub = EventHub()
@@ -77,6 +81,14 @@ def create_app(manager) -> FastAPI:
     @app.post("/agents/{agent_id}/permission")
     async def resolve_permission(agent_id: str, body: PermissionBody):
         await worker_or_404(agent_id).resolve_permission(body.allow)
+        return {"ok": True}
+
+    @app.post("/agents/{agent_id}/progress")
+    async def set_progress(agent_id: str, body: ProgressBody):
+        try:
+            await manager.set_progress(agent_id, body.progress)
+        except KeyError:
+            raise HTTPException(404, f"unknown agent {agent_id}")
         return {"ok": True}
 
     @app.post("/agents/{agent_id}/stop")

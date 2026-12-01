@@ -37,6 +37,10 @@ class AgentView:
     task: str
     status: AgentStatus
     cost_usd: float
+    tokens: int = 0
+    turns: int = 0
+    work_seconds: float = 0.0
+    progress: int = 0
 
 
 def make_event(type: str, agent_id: str, **kw) -> dict:

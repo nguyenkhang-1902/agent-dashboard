@@ -78,6 +78,18 @@ async def test_stop_clears_paused_crash_survivor_record():
     assert store.recs==[] and mgr.list()==[]
 
 
+async def test_set_progress_clamps_and_persists():
+    async def emit(ev): ...
+    store=MemStore()
+    mgr=AgentManager(lambda resume=None: FakeClient([]), store, emit, CostAggregator())
+    aid=await mgr.create("t1")
+    await mgr.set_progress(aid, 150)
+    assert mgr.get(aid).progress==100
+    assert next(r for r in store.recs if r["agent_id"]==aid)["progress"]==100
+    await mgr.set_progress(aid, -5)
+    assert mgr.get(aid).progress==0
+
+
 async def test_turn_result_persists_real_session_id_and_status():
     import asyncio
     from agent_dashboard.types import TurnResult

@@ -1,4 +1,5 @@
 import asyncio
+import time
 from typing import Awaitable, Callable
 
 from agent_dashboard.types import (
@@ -24,11 +25,21 @@ class AgentWorker:
         self.status = AgentStatus.STARTING
         self.transcript: list[dict] = []
         self.error: str | None = None
+        self.turns = 0            # completed turns (tasks done)
+        self.work_seconds = 0.0   # cumulative time spent WORKING
+        self.progress = 0         # user-set completion %, 0-100
+        self._work_t0: float | None = None
         self._perm_future: asyncio.Future | None = None
         self._perm_lock = asyncio.Lock()
         self.client.permission_handler = self._on_permission
 
     async def _set_status(self, status: AgentStatus) -> None:
+        # accumulate WORKING time: clock runs only while status is WORKING
+        if self._work_t0 is not None and status is not AgentStatus.WORKING:
+            self.work_seconds += time.monotonic() - self._work_t0
+            self._work_t0 = None
+        elif status is AgentStatus.WORKING and self._work_t0 is None:
+            self._work_t0 = time.monotonic()
         self.status = status
         await self.emit(make_event("status_change", self.agent_id, status=status.value))
 
@@ -105,6 +116,7 @@ class AgentWorker:
                 input_tokens=m.input_tokens, output_tokens=m.output_tokens,
             ))
             if ok:
+                self.turns += 1
                 self.cost.add(self.agent_id, m)
                 await self._set_status(AgentStatus.WAITING_INPUT)
             else:

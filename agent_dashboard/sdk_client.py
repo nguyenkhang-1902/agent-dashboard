@@ -59,10 +59,14 @@ class RealClient:
             elif isinstance(msg, ResultMessage):
                 self.session_id = msg.session_id
                 usage = msg.usage or {}
+                # count cache tokens too, so the meter reflects real context size
+                input_tokens = (usage.get("input_tokens", 0)
+                                + usage.get("cache_creation_input_tokens", 0)
+                                + usage.get("cache_read_input_tokens", 0))
                 yield TurnResult(
                     session_id=msg.session_id,
                     cost_usd=msg.total_cost_usd or 0.0,
-                    input_tokens=usage.get("input_tokens", 0),
+                    input_tokens=input_tokens,
                     output_tokens=usage.get("output_tokens", 0),
                     subtype=msg.subtype,
                 )
