@@ -25,14 +25,18 @@ const SECTIONS = [
 ];
 const STATE_SECTION = {};
 SECTIONS.forEach((s) => s.states.forEach((st) => (STATE_SECTION[st] = s.key)));
+const LS_LAYOUT = "agentDashboard.layout";
+const LS_SETTINGS = "agentDashboard.settings";
 
-const agents = new Map();      // id -> {agent_id, task, status, cost_usd, tokens, turns, work_seconds, progress}
-const transcripts = new Map(); // id -> [{cls, text}]
-const pending = new Map();     // id -> {tool, input} awaiting permission
-const openPanels = [];         // ids with an open chat panel (display order)
-const panelEls = new Map();    // id -> {root, transcript, sub, perm, permText, input, range, progVal, resume}
+const agents = new Map();
+const transcripts = new Map();
+const pending = new Map();
+const openPanels = [];
+const panelEls = new Map();
+const workStart = new Map(); // id -> ms when the agent entered WORKING (for the live clock)
 let userOrder = [];
 let sortables = [];
+let layoutRestored = false;
 
 const $ = (id) => document.getElementById(id);
 
@@ -55,6 +59,9 @@ function avatarEl(id, cls) {
 function fmtTok(n) { n = n || 0; if (n >= 1e6) return (n / 1e6).toFixed(2) + "M"; if (n >= 1e3) return (n / 1e3).toFixed(1) + "k"; return String(n); }
 function fmtTime(s) { s = Math.round(s || 0); if (s < 60) return s + "s"; const m = Math.floor(s / 60), h = Math.floor(m / 60); return h > 0 ? h + "h " + (m % 60) + "m" : m + "m"; }
 function orderRank(id) { const i = userOrder.indexOf(id); return i === -1 ? 1e9 : i; }
+function liveWork(a, id) { return (a.work_seconds || 0) + (workStart.has(id) ? (Date.now() - workStart.get(id)) / 1000 : 0); }
+function cardTok(a, id) { return fmtTok(a.tokens) + " tok · " + (a.turns || 0) + " task · " + fmtTime(liveWork(a, id)); }
+function btn(label, onclick, cls) { const b = document.createElement("button"); b.textContent = label; if (cls) b.className = cls; b.onclick = (e) => { e.stopPropagation(); onclick(); }; return b; }
 
 async function post(url, body, quietStatuses = []) {
   try {
@@ -81,27 +88,24 @@ function logLine(id, text, cls) {
 
 function upsert(a) {
   const prev = agents.get(a.agent_id) || { status: "starting", cost_usd: 0, tokens: 0, turns: 0, work_seconds: 0, progress: 0 };
-  agents.set(a.agent_id, Object.assign(prev, a));
+  const merged = Object.assign(prev, a);
+  agents.set(a.agent_id, merged);
+  if (merged.status === "working") { if (!workStart.has(a.agent_id)) workStart.set(a.agent_id, Date.now()); }
+  else workStart.delete(a.agent_id);
 }
+function forget(id) { agents.delete(id); transcripts.delete(id); pending.delete(id); workStart.delete(id); }
 
 function renderTotal() {
   let tok = 0, turns = 0, work = 0, psum = 0;
-  agents.forEach((a) => { tok += a.tokens || 0; turns += a.turns || 0; work += a.work_seconds || 0; psum += a.progress || 0; });
+  agents.forEach((a, id) => { tok += a.tokens || 0; turns += a.turns || 0; work += liveWork(a, id); psum += a.progress || 0; });
   const avg = agents.size ? Math.round(psum / agents.size) : 0;
   $("tokens").innerHTML = "Tổng: <b>" + fmtTok(tok) + "</b> tokens";
   $("stats").innerHTML = `✅ <b>${turns}</b> task · ⏱ <b>${fmtTime(work)}</b> làm việc · 📦 <b>${avg}%</b> hoàn thiện`;
 }
 
 function rowButtons(specs) {
-  const wrap = document.createElement("div");
-  wrap.className = "row";
-  for (const [label, onclick, cls] of specs) {
-    const b = document.createElement("button");
-    b.textContent = label;
-    if (cls) b.className = cls;
-    b.onclick = (e) => { e.stopPropagation(); onclick(); };
-    wrap.appendChild(b);
-  }
+  const wrap = document.createElement("div"); wrap.className = "row";
+  for (const [label, onclick, cls] of specs) wrap.appendChild(btn(label, onclick, cls));
   return wrap;
 }
 
@@ -109,23 +113,18 @@ function card(id, a) {
   const p = personaFor(id);
   const el = document.createElement("div");
   el.className = "emp" + (openPanels.includes(id) ? " open" : "");
-  el.dataset.st = a.status;
-  el.dataset.id = id;
+  el.dataset.st = a.status; el.dataset.id = id;
   el.style.setProperty("--emp", p.color);
   el.appendChild(avatarEl(id));
-
   const name = document.createElement("div"); name.className = "name"; name.textContent = p.name;
   const pill = document.createElement("span"); pill.className = "pill p-" + a.status; pill.textContent = STATUS_LABEL[a.status] || a.status;
   const task = document.createElement("div"); task.className = "task"; task.textContent = a.task || "";
-  const tok = document.createElement("div"); tok.className = "tok";
-  tok.textContent = fmtTok(a.tokens) + " tok · " + (a.turns || 0) + " task · " + fmtTime(a.work_seconds);
+  const tok = document.createElement("div"); tok.className = "tok"; tok.textContent = cardTok(a, id);
   el.append(name, pill, task, tok);
-
   const ring = document.createElement("div"); ring.className = "ring";
   ring.style.setProperty("--p", a.progress || 0);
   ring.innerHTML = `<span>${a.progress || 0}%</span>`;
   el.appendChild(ring);
-
   if (a.status === "paused") el.appendChild(rowButtons([["Tiếp tục", () => post(`/agents/${id}/resume`), "primary"]]));
   if (a.status === "waiting_permission") el.appendChild(rowButtons([
     ["Cho phép", () => answerPermission(id, true), "primary"],
@@ -137,31 +136,23 @@ function card(id, a) {
 
 function renderRoster() {
   const root = $("roster");
-  sortables.forEach((s) => s.destroy());
-  sortables = [];
+  sortables.forEach((s) => s.destroy()); sortables = [];
   root.textContent = "";
   if (agents.size === 0) {
     const empty = document.createElement("div"); empty.className = "sec-empty";
     empty.textContent = "Chưa có nhân viên nào. Bấm “+ Nhân viên mới” để giao việc.";
-    root.appendChild(empty);
-    renderTotal();
-    return;
+    root.appendChild(empty); renderTotal(); return;
   }
   for (const sec of SECTIONS) {
-    const ids = [...agents.keys()]
-      .filter((id) => STATE_SECTION[agents.get(id).status] === sec.key)
-      .sort((a, b) => orderRank(a) - orderRank(b));
+    const ids = [...agents.keys()].filter((id) => STATE_SECTION[agents.get(id).status] === sec.key).sort((a, b) => orderRank(a) - orderRank(b));
     if (ids.length === 0) continue;
     const section = document.createElement("div"); section.className = "section";
     const head = document.createElement("div"); head.className = "sec-head";
     head.innerHTML = `<span class="dot" style="background:${sec.color};box-shadow:0 0 9px ${sec.color}"></span>${sec.label}<span class="count">${ids.length}</span>`;
     const cards = document.createElement("div"); cards.className = "sec-cards";
     ids.forEach((id) => cards.appendChild(card(id, agents.get(id))));
-    section.append(head, cards);
-    root.appendChild(section);
-    if (window.Sortable) {
-      sortables.push(new Sortable(cards, { animation: 150, draggable: ".emp", ghostClass: "dragging", group: "sec-" + sec.key, onEnd: saveOrder }));
-    }
+    section.append(head, cards); root.appendChild(section);
+    if (window.Sortable) sortables.push(new Sortable(cards, { animation: 150, draggable: ".emp", ghostClass: "dragging", group: "sec-" + sec.key, onEnd: saveOrder }));
   }
   renderTotal();
 }
@@ -172,7 +163,7 @@ async function answerPermission(id, allow) {
   if (r && r.ok) { pending.delete(id); updatePanel(id); renderRoster(); }
 }
 
-// ---- multiple chat panels ----
+// ---------- multiple chat panels ----------
 function buildPanel(id) {
   const p = personaFor(id);
   const root = document.createElement("div"); root.className = "chat-panel"; root.dataset.id = id;
@@ -181,18 +172,16 @@ function buildPanel(id) {
   const who = document.createElement("div"); who.className = "who"; who.textContent = p.name;
   const sub = document.createElement("div"); sub.className = "sub";
   const nameWrap = document.createElement("div"); nameWrap.append(who, sub);
-  const close = document.createElement("button"); close.className = "cp-close"; close.textContent = "✕";
-  close.onclick = () => closePanel(id);
-  head.append(avatarEl(id), nameWrap, close);
+  const tools = document.createElement("div"); tools.className = "cp-tools";
+  tools.append(btn("–", () => toggleMin(id)), btn("⤢", () => toggleMax(id)), btn("✕", () => closePanel(id)));
+  head.append(avatarEl(id), nameWrap, tools);
 
   const transcript = document.createElement("div"); transcript.className = "transcript";
   (transcripts.get(id) || []).forEach((l) => appendLine(transcript, l));
 
   const perm = document.createElement("div"); perm.className = "perm";
   const permText = document.createElement("span");
-  const allow = document.createElement("button"); allow.className = "primary"; allow.textContent = "Cho phép"; allow.onclick = () => answerPermission(id, true);
-  const deny = document.createElement("button"); deny.className = "danger"; deny.textContent = "Từ chối"; deny.onclick = () => answerPermission(id, false);
-  perm.append(permText, allow, deny);
+  perm.append(permText, btn("Cho phép", () => answerPermission(id, true), "primary"), btn("Từ chối", () => answerPermission(id, false), "danger"));
 
   const chat = document.createElement("form"); chat.className = "chat";
   const input = document.createElement("input"); input.placeholder = "Nhắn cho nhân viên..."; input.autocomplete = "off";
@@ -215,28 +204,22 @@ function buildPanel(id) {
   range.oninput = () => { progVal.textContent = range.value + "%"; };
   range.onchange = async () => {
     const pct = parseInt(range.value, 10);
-    const a = agents.get(id);
-    if (a) a.progress = pct;
+    const a = agents.get(id); if (a) a.progress = pct;
     renderRoster();
     await post(`/agents/${id}/progress`, { progress: pct }, [404]);
   };
 
   const actions = document.createElement("div"); actions.className = "cp-actions";
-  const stop = document.createElement("button"); stop.className = "danger"; stop.textContent = "Dừng";
-  stop.onclick = async () => { const r = await post(`/agents/${id}/stop`); if (r && r.ok) { agents.delete(id); pending.delete(id); closePanel(id); renderRoster(); } };
-  const resume = document.createElement("button"); resume.textContent = "Tiếp tục"; resume.style.display = "none";
-  resume.onclick = () => post(`/agents/${id}/resume`);
-  actions.append(stop, resume);
+  const resume = btn("Tiếp tục", () => post(`/agents/${id}/resume`)); resume.style.display = "none";
+  actions.append(btn("Dừng", async () => { const r = await post(`/agents/${id}/stop`); if (r && r.ok) { forget(id); closePanel(id); renderRoster(); } }, "danger"), resume);
 
   const grip = document.createElement("div"); grip.className = "cp-grip"; grip.title = "Kéo sang trái để nới rộng";
   grip.onmousedown = (e) => {
-    e.preventDefault();
-    grip.classList.add("drag");
+    e.preventDefault(); grip.classList.add("drag");
     const startX = e.clientX, startW = root.offsetWidth;
     const move = (ev) => { root.style.width = Math.max(300, Math.min(window.innerWidth * 0.95, startW + (startX - ev.clientX))) + "px"; };
-    const up = () => { grip.classList.remove("drag"); document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up); };
-    document.addEventListener("mousemove", move);
-    document.addEventListener("mouseup", up);
+    const up = () => { grip.classList.remove("drag"); document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up); saveLayout(); };
+    document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);
   };
 
   root.append(head, transcript, perm, chat, prog, actions, grip);
@@ -249,21 +232,28 @@ function openPanel(id) {
   if (panelEls.has(id)) { panelEls.get(id).root.scrollIntoView({ behavior: "smooth", block: "nearest" }); return; }
   openPanels.push(id);
   buildPanel(id);
-  renderRoster();
+  renderRoster(); updateChrome(); saveLayout();
 }
-
 function closePanel(id) {
   const panel = panelEls.get(id);
   if (panel) panel.root.remove();
   panelEls.delete(id);
-  const i = openPanels.indexOf(id);
-  if (i !== -1) openPanels.splice(i, 1);
-  renderRoster();
+  const i = openPanels.indexOf(id); if (i !== -1) openPanels.splice(i, 1);
+  renderRoster(); updateChrome(); saveLayout();
 }
+function closeAll() { [...openPanels].forEach(closePanel); }
+function toggleMin(id) { const p = panelEls.get(id); if (p) { p.root.classList.toggle("min"); saveLayout(); } }
+function toggleMax(id) {
+  const p = panelEls.get(id); if (!p) return;
+  p.root.classList.remove("min");
+  const wide = Math.min(900, Math.round(window.innerWidth * 0.6));
+  p.root.style.width = (p.root.offsetWidth < wide - 20 ? wide : 420) + "px";
+  saveLayout();
+}
+function updateChrome() { $("close-all").style.display = openPanels.length ? "" : "none"; }
 
 function updatePanel(id) {
-  const panel = panelEls.get(id);
-  if (!panel) return;
+  const panel = panelEls.get(id); if (!panel) return;
   const a = agents.get(id);
   if (!a) { closePanel(id); return; }
   panel.sub.textContent = a.task || "";
@@ -274,41 +264,39 @@ function updatePanel(id) {
   if (document.activeElement !== panel.range) { panel.range.value = a.progress || 0; panel.progVal.textContent = (a.progress || 0) + "%"; }
 }
 
+function pruneGone() {
+  for (const pid of [...openPanels]) if (!agents.has(pid)) closePanel(pid); else updatePanel(pid);
+  for (const id of [...transcripts.keys()]) if (!agents.has(id)) transcripts.delete(id);
+  for (const id of [...pending.keys()]) if (!agents.has(id)) pending.delete(id);
+}
+
 function handle(ev) {
   const id = ev.agent_id;
   switch (ev.type) {
     case "snapshot":
       agents.clear();
       (ev.agents || []).forEach(upsert);
-      for (const pid of [...openPanels]) { if (!agents.has(pid)) closePanel(pid); else updatePanel(pid); }
-      renderRoster();
+      pruneGone(); renderRoster();
+      if (!layoutRestored) { layoutRestored = true; restoreLayout(); }
       break;
     case "agent_created":
       upsert({ agent_id: id, task: ev.task, status: "starting", cost_usd: 0, tokens: 0, turns: 0, work_seconds: 0, progress: 0 });
       renderRoster();
       break;
     case "status_change":
-      upsert({ agent_id: id, status: ev.status });
-      updatePanel(id);
-      renderRoster();
+      upsert(ev.progress != null ? { agent_id: id, status: ev.status, progress: ev.progress } : { agent_id: id, status: ev.status });
+      updatePanel(id); renderRoster();
       break;
-    case "text_delta":
-      logLine(id, ev.text);
-      break;
-    case "tool_use":
-      logLine(id, `\n▶ chạy ${ev.name}\n`, "tool");
-      break;
+    case "text_delta": logLine(id, ev.text); break;
+    case "tool_use": logLine(id, `\n▶ chạy ${ev.name}\n`, "tool"); break;
     case "result":
       upsert({ agent_id: id, status: "waiting_input" });
-      updatePanel(id);
-      renderRoster();
-      refresh();
+      updatePanel(id); renderRoster(); refresh();
       break;
     case "permission_request":
       pending.set(id, { tool: ev.tool, input: ev.input });
       upsert({ agent_id: id, status: "waiting_permission" });
-      updatePanel(id);
-      renderRoster();
+      updatePanel(id); renderRoster();
       break;
   }
 }
@@ -319,10 +307,10 @@ async function refresh() {
     if (!res.ok) return;
     const list = await res.json();
     const ids = new Set(list.map((a) => a.agent_id));
-    for (const id of [...agents.keys()]) if (!ids.has(id)) agents.delete(id);
+    for (const id of [...agents.keys()]) if (!ids.has(id)) forget(id);
     list.forEach(upsert);
-    for (const pid of [...openPanels]) { if (!agents.has(pid)) closePanel(pid); else updatePanel(pid); }
-    renderRoster();
+    pruneGone(); renderRoster();
+    if (!layoutRestored) { layoutRestored = true; restoreLayout(); }
   } catch (e) { /* server unreachable; WS reconnect will resync */ }
 }
 
@@ -333,7 +321,48 @@ function connect() {
   ws.onclose = () => setTimeout(connect, 2000);
 }
 
-// --- new-agent modal ---
+// ---------- layout persistence ----------
+function saveLayout() {
+  try {
+    const panels = openPanels.map((id) => { const p = panelEls.get(id); return { id, width: p ? p.root.style.width : "", min: p ? p.root.classList.contains("min") : false }; });
+    localStorage.setItem(LS_LAYOUT, JSON.stringify({ panels }));
+  } catch (e) { /* storage blocked */ }
+}
+function restoreLayout() {
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem(LS_LAYOUT) || "{}"); } catch (e) { return; }
+  for (const it of (saved && saved.panels) || []) {
+    if (!agents.has(it.id) || panelEls.has(it.id)) continue;
+    openPanel(it.id);
+    const p = panelEls.get(it.id);
+    if (p) { if (it.width) p.root.style.width = it.width; if (it.min) p.root.classList.add("min"); }
+  }
+}
+
+// ---------- display settings ----------
+function applySettings(s) {
+  document.body.dataset.size = s.size || "md";
+  document.body.dataset.anim = s.anim || "on";
+  document.querySelectorAll("#settings .seg").forEach((seg) => {
+    const key = seg.dataset.key;
+    seg.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.val === s[key]));
+  });
+}
+function loadSettings() {
+  let s = { size: "md", anim: "on" };
+  try { Object.assign(s, JSON.parse(localStorage.getItem(LS_SETTINGS) || "{}")); } catch (e) { }
+  return s;
+}
+function wireSettings() {
+  const s = loadSettings(); applySettings(s);
+  $("settings-btn").onclick = (e) => { e.stopPropagation(); $("settings").hidden = !$("settings").hidden; };
+  document.addEventListener("click", (e) => { if (!$("settings").hidden && !$("settings").contains(e.target) && e.target !== $("settings-btn")) $("settings").hidden = true; });
+  $("settings").querySelectorAll(".seg button").forEach((b) => {
+    b.onclick = () => { const key = b.parentElement.dataset.key; s[key] = b.dataset.val; try { localStorage.setItem(LS_SETTINGS, JSON.stringify(s)); } catch (e) { } applySettings(s); };
+  });
+}
+
+// ---------- new-agent modal ----------
 function openModal() { $("modal-task").value = ""; $("modal").classList.add("show"); $("modal-task").focus(); }
 function closeModal() { $("modal").classList.remove("show"); }
 async function submitModal() {
@@ -349,6 +378,24 @@ $("modal-cancel").onclick = closeModal;
 $("modal-ok").onclick = submitModal;
 $("modal").onclick = (e) => { if (e.target === $("modal")) closeModal(); };
 $("modal-task").onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) submitModal(); };
+$("close-all").onclick = closeAll;
 
+// reorder panels by dragging their header
+if (window.Sortable) {
+  new Sortable($("panels"), {
+    animation: 150, draggable: ".chat-panel", handle: ".cp-head", filter: ".cp-tools button",
+    onEnd: () => { openPanels.length = 0; document.querySelectorAll("#panels .chat-panel").forEach((p) => openPanels.push(p.dataset.id)); saveLayout(); },
+  });
+}
+
+setInterval(() => {
+  let any = false; agents.forEach((a, id) => { if (workStart.has(id)) any = true; });
+  if (!any) return;
+  renderTotal();
+  document.querySelectorAll("#roster .emp").forEach((el) => { const a = agents.get(el.dataset.id); const tk = el.querySelector(".tok"); if (a && tk) tk.textContent = cardTok(a, el.dataset.id); });
+}, 1000);
+
+wireSettings();
+updateChrome();
 refresh();
 connect();

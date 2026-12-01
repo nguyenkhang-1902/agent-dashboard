@@ -102,7 +102,29 @@
   .cp-head .ava { width: 44px; height: 44px; margin: 0; font-size: 23px; border-width: 2px; }
   .cp-head .who { font-weight: 800; font-size: 16px; }
   .cp-head .sub { font-size: 12px; color: var(--muted); max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .cp-head .cp-close { margin-left: auto; padding: 2px 9px; }
+  .cp-head .cp-tools { margin-left: auto; display: flex; gap: 5px; }
+  .cp-head .cp-tools button { padding: 2px 8px; font-size: 13px; }
+  .chat-panel.min { height: auto !important; min-height: 0; resize: none; }
+  .chat-panel.min > :not(.cp-head):not(.cp-grip) { display: none !important; }
+
+  /* settings popover */
+  .settings-pop { position: fixed; top: 58px; right: 22px; z-index: 20; background: linear-gradient(165deg, rgba(44,38,96,.97), rgba(14,16,38,.98)); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 16px 50px rgba(30,16,90,.5); }
+  .settings-pop[hidden] { display: none; }
+  .settings-pop .srow { display: flex; align-items: center; gap: 14px; font-size: 13px; color: var(--muted); justify-content: space-between; }
+  .seg { display: inline-flex; gap: 4px; }
+  .seg button { padding: 3px 10px; font-size: 12px; }
+  .seg button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  /* card size variants */
+  body[data-size="sm"] .sec-cards { grid-template-columns: repeat(auto-fill, minmax(122px, 1fr)); gap: 11px; }
+  body[data-size="sm"] .emp { padding: 10px 8px; }
+  body[data-size="sm"] .ava { width: 54px; height: 54px; font-size: 28px; }
+  body[data-size="sm"] .emp .name { font-size: 13px; }
+  body[data-size="lg"] .sec-cards { grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 18px; }
+  body[data-size="lg"] .ava { width: 94px; height: 94px; font-size: 50px; }
+  body[data-size="lg"] .emp .name { font-size: 17px; }
+  /* animations off */
+  body[data-anim="off"] .ava .emoji { animation: none !important; }
+  body[data-anim="off"]::before { animation: none !important; }
   .transcript { flex: 1; min-height: 140px; overflow-y: auto; background: var(--panel2); color: #d7deea; padding: 13px; border-radius: 10px; border: 1px solid rgba(124,109,237,.15); font-family: ui-monospace, "Cascadia Code", monospace; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
   .transcript .tool { color: #fbbf24; }
   .perm { display: none; gap: 8px; align-items: center; background: linear-gradient(90deg, rgba(120,80,10,.5), rgba(60,40,8,.4)); color: #fde68a; padding: 10px; border-radius: 10px; font-size: 13px; border: 1px solid rgba(250,204,21,.35); }
@@ -129,6 +151,8 @@
 <header>
   <h1>🐾 Agent Dashboard</h1>
   <button id="new-agent" class="primary">+ Nhân viên mới</button>
+  <button id="close-all" style="display:none">✕ Đóng hết</button>
+  <button id="settings-btn" title="Cài đặt hiển thị">⚙</button>
   <div id="tokens">Tổng: <b>0</b> tokens</div>
   <div id="stats" class="stats"></div>
   <div class="note">Kết nối Claude cloud → chỉ dùng cho dự án không nhạy cảm / công khai. · Bấm nhiều nhân viên để mở nhiều khung chat.</div>
@@ -137,6 +161,11 @@
   <div id="roster"></div>
   <div id="panels"></div>
 </main>
+
+<div id="settings" class="settings-pop" hidden>
+  <div class="srow"><span>Cỡ card</span><span class="seg" data-key="size"><button data-val="sm">Nhỏ</button><button data-val="md">Vừa</button><button data-val="lg">To</button></span></div>
+  <div class="srow"><span>Hiệu ứng</span><span class="seg" data-key="anim"><button data-val="on">Bật</button><button data-val="off">Tắt</button></span></div>
+</div>
 
 <div id="modal">
   <div class="box">
@@ -148,6 +177,6 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.6/Sortable.min.js"></script>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
