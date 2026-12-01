@@ -44,13 +44,13 @@ class AgentManager:
         if w is not None:
             w.progress = pct
             self._record(agent_id, w.task, w.client.session_id, w.status.value)
-            await self.emit(make_event("status_change", agent_id, status=w.status.value))
+            await self.emit(make_event("status_change", agent_id, status=w.status.value, progress=pct))
             return
         for r in self.store.load():  # paused agent: update the stored record directly
             if r["agent_id"] == agent_id:
                 r["progress"] = pct
                 self.store.upsert(r)
-                await self.emit(make_event("status_change", agent_id, status="paused"))
+                await self.emit(make_event("status_change", agent_id, status="paused", progress=pct))
                 return
         raise KeyError(agent_id)
 
