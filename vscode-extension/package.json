@@ -1,0 +1,36 @@
+{
+  "name": "agent-dashboard",
+  "displayName": "Agent Dashboard",
+  "description": "Theo dõi & giao việc cho nhiều Claude agent như nhân viên, ngay trong VSCode.",
+  "version": "0.1.0",
+  "publisher": "nk",
+  "engines": { "vscode": "^1.84.0" },
+  "categories": ["Other"],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      { "command": "agentDashboard.open", "title": "Agent Dashboard: Mở bảng điều khiển" },
+      { "command": "agentDashboard.stop", "title": "Agent Dashboard: Dừng server" }
+    ],
+    "configuration": {
+      "title": "Agent Dashboard",
+      "properties": {
+        "agentDashboard.python": {
+          "type": "string",
+          "default": "python",
+          "description": "Lệnh Python để chạy server (python / py / đường dẫn tới python.exe)."
+        },
+        "agentDashboard.cwd": {
+          "type": "string",
+          "default": "",
+          "description": "Thư mục chạy server (nơi agent làm việc & lưu state.json). Mặc định: workspace đang mở."
+        },
+        "agentDashboard.port": {
+          "type": "number",
+          "default": 8787,
+          "description": "Cổng server local."
+        }
+      }
+    }
+  }
+}
