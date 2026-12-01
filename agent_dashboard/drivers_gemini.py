@@ -89,6 +89,7 @@ class GeminiCliDriver(AgentDriver):
             out, err = await asyncio.wait_for(proc.communicate(), self.timeout)
         except asyncio.TimeoutError:
             proc.kill()
+            await proc.wait()  # reap the killed child so no zombie/ResourceWarning lingers
             raise RuntimeError(f"gemini timeout sau {self.timeout}s")
         if proc.returncode != 0:
             raise RuntimeError(f"gemini lỗi: {clean_err(err.decode(errors='replace'))}")

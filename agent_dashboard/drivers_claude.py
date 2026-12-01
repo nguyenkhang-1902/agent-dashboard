@@ -27,6 +27,11 @@ class ClaudeSdkDriver(AgentDriver):
             await self._client.connect()
             self._connected = True
 
+    async def aclose(self) -> None:
+        if self._connected and self._client is not None:
+            await self._client.disconnect()
+            self._connected = False
+
     async def run(self, prompt: str) -> str:
         await self._ensure()
         await self._client.query(prompt)

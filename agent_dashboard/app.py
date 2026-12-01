@@ -67,6 +67,7 @@ def create_app(manager) -> FastAPI:
     app = FastAPI()
     hub = EventHub()
     manager.emit = hub.broadcast
+    team_running = {"v": False}  # one team run at a time (v1)
 
     def worker_or_404(agent_id: str):
         worker = manager.get(agent_id)
@@ -108,6 +109,8 @@ def create_app(manager) -> FastAPI:
     async def run_team(body: TeamBody):
         if body.lead not in body.members:
             raise HTTPException(400, "lead phải nằm trong members")
+        if team_running["v"]:
+            raise HTTPException(409, "nhóm đang chạy, chờ xong rồi giao tiếp")
         try:
             drivers = {role: build_driver(prov) for role, prov in body.members.items()}
         except ValueError as e:
@@ -115,14 +118,25 @@ def create_app(manager) -> FastAPI:
         providers = dict(body.members)
         max_turns = max(1, min(12, body.max_turns))
         runtime = TeamRuntime(drivers, providers, lead=body.lead, max_turns=max_turns)
+        team_running["v"] = True
 
         async def on_step(step):
             await hub.broadcast({"type": "team_step", **asdict(step)})
 
         async def drive():
-            steps = await runtime.run(body.task, on_step)
-            reason = "finalized" if steps and steps[-1].action == "finalize" else "max_turns"
-            await hub.broadcast({"type": "team_done", "reason": reason, "turns": len(steps)})
+            try:
+                steps = await runtime.run(body.task, on_step)
+                reason = "finalized" if steps and steps[-1].action == "finalize" else "max_turns"
+                await hub.broadcast({"type": "team_done", "reason": reason, "turns": len(steps)})
+            except Exception as e:  # never leave the UI stuck without a team_done
+                await hub.broadcast({"type": "team_done", "reason": "error", "turns": 0, "error": str(e)})
+            finally:
+                for d in drivers.values():
+                    try:
+                        await d.aclose()
+                    except Exception:
+                        pass
+                team_running["v"] = False
 
         asyncio.create_task(drive())
         return {"ok": True}

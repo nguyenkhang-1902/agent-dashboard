@@ -333,8 +333,10 @@ function handle(ev) {
       break;
     case "team_step": addTeamBubble(ev); break;
     case "team_done":
-      $("team-status").textContent = ev.reason === "finalized"
-        ? `✓ Nhóm xong sau ${ev.turns} lượt.` : `Dừng: hết ${ev.turns} lượt (chưa chốt).`;
+      $("team-status").textContent =
+        ev.reason === "finalized" ? `✓ Nhóm xong sau ${ev.turns} lượt.`
+        : ev.reason === "error" ? `Lỗi nhóm: ${ev.error || "không rõ"}`
+        : `Dừng: hết ${ev.turns} lượt (chưa chốt).`;
       $("team-go").disabled = false;
       break;
   }

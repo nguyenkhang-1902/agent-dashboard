@@ -25,6 +25,38 @@ def test_build_driver_unknown_raises():
         build_driver("nope")
 
 
+async def test_fake_driver_aclose_is_noop():
+    await FakeDriver("g", []).aclose()  # base default must not raise
+
+
+async def test_claude_driver_aclose_disconnects():
+    from agent_dashboard.drivers_claude import ClaudeSdkDriver
+
+    class FakeC:
+        def __init__(self):
+            self.disconnected = False
+
+        async def connect(self):
+            ...
+
+        async def query(self, t):
+            ...
+
+        async def receive_response(self):
+            from agent_dashboard.types import TurnResult
+            yield TurnResult(session_id=None, cost_usd=0, input_tokens=0, output_tokens=0, subtype="success")
+
+        async def disconnect(self):
+            self.disconnected = True
+
+    c = FakeC()
+    d = ClaudeSdkDriver(client=c)
+    await d.run("x")  # connects
+    await d.aclose()
+    assert c.disconnected is True
+    await d.aclose()  # idempotent, no double-disconnect
+
+
 async def test_claude_driver_concatenates_assistant_text():
     from agent_dashboard.drivers_claude import ClaudeSdkDriver
     from agent_dashboard.types import AssistantText, TurnResult

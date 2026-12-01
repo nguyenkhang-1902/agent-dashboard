@@ -9,6 +9,9 @@ class AgentDriver(ABC):
     @abstractmethod
     async def run(self, prompt: str) -> str: ...
 
+    async def aclose(self) -> None:
+        """Release any long-lived resources (connections, processes). No-op by default."""
+
 
 class FakeDriver(AgentDriver):
     """Test seam: returns scripted replies in order, ignoring the prompt."""
