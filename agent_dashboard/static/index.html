@@ -65,6 +65,10 @@
   .team-row { display: flex; gap: 22px; flex-wrap: wrap; margin-top: 10px; }
   .team-row select, .team-row input, #team-maxturns { background: rgba(20,24,42,.6); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font: inherit; }
   .team-status { font-size: 12px; color: var(--muted); margin-top: 8px; min-height: 16px; }
+  .prov-status { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; }
+  .prov-status .chip { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; }
+  .prov-status .chip .swatch { width: 9px; height: 9px; border-radius: 50%; }
+  .prov-status .chip.ok { color: #86efac; } .prov-status .chip.bad { color: #fca5a5; }
   .team-convo { display: flex; flex-direction: column; gap: 10px; }
   .tbubble { border: 1px solid var(--line); border-left: 4px solid var(--prov, #888); border-radius: 10px; padding: 10px 12px; background: rgba(30,34,58,.5); max-width: 760px; }
   .tbubble .thead { font-size: 12px; font-weight: 700; margin-bottom: 4px; }
@@ -204,6 +208,10 @@
     <div id="team-setup" class="card">
       <h3 style="margin:0 0 10px">Giao việc cho nhóm</h3>
       <div id="team-members" class="team-members"></div>
+      <div class="team-row" style="align-items:center">
+        <button id="team-check" type="button">🔄 Kiểm tra kết nối</button>
+        <div id="team-provstatus" class="prov-status"></div>
+      </div>
       <div class="team-row">
         <label>Lead (chốt kết quả): <select id="team-lead"></select></label>
         <label>Số lượt tối đa: <input id="team-maxturns" type="number" min="1" max="12" value="6" style="width:60px"></label>
@@ -232,6 +240,6 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.6/Sortable.min.js"></script>
-<script src="app.js?v=14"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>

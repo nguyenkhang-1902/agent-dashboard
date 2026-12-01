@@ -64,6 +64,38 @@ def test_providers_endpoint_reports_claude_and_gemini():
         assert pv["claude"] is True and "gemini" in pv
 
 
+def test_providers_check_classifies_gemini(monkeypatch):
+    from agent_dashboard import app as app_mod
+    import agent_dashboard.drivers_gemini as dg
+
+    # gemini present
+    monkeypatch.setattr(app_mod, "_available_providers", lambda: {"claude": True, "gemini": True})
+
+    async def ok_run(self, prompt):
+        return "OK"
+
+    monkeypatch.setattr(dg.GeminiCliDriver, "run", ok_run)
+    with TestClient(build()) as cl:
+        js = cl.get("/providers/check").json()
+        assert js["claude"]["ok"] is True
+        assert js["gemini"] == {"ok": True, "label": "đã đăng nhập"}
+
+    async def quota_run(self, prompt):
+        raise RuntimeError("gemini lỗi: Gemini hết quota ngày (model gemini-2.5-flash)")
+
+    monkeypatch.setattr(dg.GeminiCliDriver, "run", quota_run)
+    with TestClient(build()) as cl:
+        assert cl.get("/providers/check").json()["gemini"]["label"] == "hết quota ngày"
+
+
+def test_providers_check_gemini_not_installed(monkeypatch):
+    from agent_dashboard import app as app_mod
+
+    monkeypatch.setattr(app_mod, "_available_providers", lambda: {"claude": True, "gemini": False})
+    with TestClient(build()) as cl:
+        assert cl.get("/providers/check").json()["gemini"] == {"ok": False, "label": "chưa cài CLI"}
+
+
 def test_team_bad_lead_returns_400():
     with TestClient(build()) as cl:
         r = cl.post("/team", json={"task": "x", "members": {"worker": "claude"}, "lead": "ghost"})

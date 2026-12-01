@@ -382,7 +382,30 @@ async function buildTeamSetup() {
     lab.appendChild(document.createTextNode(` ${PROVIDER_LABEL[prov]}${avail[prov] ? "" : " (chưa cài CLI)"}`));
     mem.appendChild(lab);
   }
+  renderProvStatus({
+    claude: { ok: true, label: "đã cài" },
+    gemini: avail.gemini ? { ok: true, label: "đã cài — bấm kiểm tra" } : { ok: false, label: "chưa cài CLI" },
+  });
   syncLeadOptions();
+}
+function renderProvStatus(status) {
+  const box = $("team-provstatus"); box.textContent = "";
+  for (const prov of ["claude", "gemini"]) {
+    const s = status[prov]; if (!s) continue;
+    const chip = document.createElement("span"); chip.className = "chip " + (s.ok ? "ok" : "bad");
+    const sw = document.createElement("span"); sw.className = "swatch"; sw.style.background = PROVIDER_COLORS[prov];
+    chip.appendChild(sw);
+    chip.appendChild(document.createTextNode(`${PROVIDER_LABEL[prov]}: ${s.label}`));
+    box.appendChild(chip);
+  }
+}
+async function checkProviders() {
+  const btn = $("team-check"); btn.disabled = true; const old = btn.textContent; btn.textContent = "⏳ Đang kiểm tra…";
+  try {
+    const r = await fetch("/providers/check");
+    if (r.ok) renderProvStatus(await r.json());
+  } catch (e) { /* offline */ }
+  btn.disabled = false; btn.textContent = old;
 }
 function syncLeadOptions() {
   const lead = $("team-lead"); const prev = lead.value; lead.textContent = "";
@@ -612,6 +635,7 @@ $("tab-agents").onclick = () => switchTab("agents");
 $("tab-sessions").onclick = () => switchTab("sessions");
 $("tab-team").onclick = () => switchTab("team");
 $("team-go").onclick = submitTeam;
+$("team-check").onclick = checkProviders;
 
 wireSettings();
 switchTab("agents");

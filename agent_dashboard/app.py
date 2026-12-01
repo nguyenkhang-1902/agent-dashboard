@@ -105,6 +105,30 @@ def create_app(manager) -> FastAPI:
     def list_providers():
         return _available_providers()
 
+    @app.get("/providers/check")
+    async def check_providers():
+        # claude: the bundled SDK binary is always present; login is proven when an
+        # agent runs, so we don't spend a session probing it here.
+        result = {"claude": {"ok": True, "label": "sẵn sàng (subscription)"}}
+        if not _available_providers()["gemini"]:
+            result["gemini"] = {"ok": False, "label": "chưa cài CLI"}
+            return result
+        # gemini: one tiny live call classifies login / quota / auth
+        from agent_dashboard.drivers_gemini import GeminiCliDriver
+
+        try:
+            await GeminiCliDriver(timeout=30).run("Trả đúng hai chữ: OK")
+            result["gemini"] = {"ok": True, "label": "đã đăng nhập"}
+        except Exception as e:
+            msg = str(e).lower()
+            if "quota" in msg:
+                result["gemini"] = {"ok": False, "label": "hết quota ngày"}
+            elif any(k in msg for k in ("login", "auth", "credential", "unauthor")):
+                result["gemini"] = {"ok": False, "label": "chưa đăng nhập"}
+            else:
+                result["gemini"] = {"ok": False, "label": f"lỗi: {str(e)[:60]}"}
+        return result
+
     @app.post("/team")
     async def run_team(body: TeamBody):
         if body.lead not in body.members:
