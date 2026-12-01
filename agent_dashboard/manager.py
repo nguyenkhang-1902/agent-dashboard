@@ -60,13 +60,12 @@ class AgentManager:
 
     async def stop(self, agent_id: str) -> None:
         worker = self._workers.pop(agent_id, None)
-        if worker is None:
-            return
-        await worker.stop()
-        task = self._tasks.pop(agent_id, None)
-        if task is not None:
-            task.cancel()
-        self.store.remove(agent_id)
+        if worker is not None:
+            await worker.stop()
+            task = self._tasks.pop(agent_id, None)
+            if task is not None:
+                task.cancel()
+        self.store.remove(agent_id)  # also clears a paused crash-survivor that has no live worker
 
     async def resume(self, agent_id: str) -> str:
         if len(self._workers) >= self.max_agents:

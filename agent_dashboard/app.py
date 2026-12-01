@@ -123,7 +123,9 @@ def main() -> None:
     from agent_dashboard.state_store import StateStore
 
     cfg = Config.from_env()
-    os.environ["ANTHROPIC_API_KEY"] = cfg.anthropic_api_key
+    if cfg.anthropic_api_key:
+        os.environ["ANTHROPIC_API_KEY"] = cfg.anthropic_api_key
+    # else: no key -> leave env untouched so the bundled claude binary uses the subscription login
 
     def client_factory(resume=None):
         from agent_dashboard.sdk_client import RealClient  # lazy: keeps SDK out of tests

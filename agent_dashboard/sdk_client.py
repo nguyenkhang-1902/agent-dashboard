@@ -2,8 +2,7 @@ from claude_agent_sdk import (
     AssistantMessage,
     ClaudeAgentOptions,
     ClaudeSDKClient,
-    PermissionResultAllow,
-    PermissionResultDeny,
+    HookMatcher,
     ResultMessage,
     SystemMessage,
     TextBlock,
@@ -23,15 +22,24 @@ class RealClient:
     async def connect(self) -> None:
         options = ClaudeAgentOptions(
             resume=self._resume,
-            can_use_tool=self._bridge,
             permission_mode="default",
+            # Gate tools via a PreToolUse hook: unlike can_use_tool it fires for EVERY tool
+            # call regardless of the user's settings. A permissions.allow rule (e.g. Claude
+            # Code "Auto mode") would otherwise auto-approve Bash and shadow can_use_tool,
+            # letting it run un-gated. Long timeout so the user has time to click Allow/Deny.
+            # on_failure="block": fail CLOSED — if the callback raises/cancels, block the
+            # tool instead of letting it fall through to the user's permissive settings.
+            hooks={"PreToolUse": [HookMatcher(hooks=[self._pre_tool_use], timeout=3600, on_failure="block")]},
         )
         self._client = ClaudeSDKClient(options=options)
         await self._client.connect()
 
-    async def _bridge(self, tool_name, input_data, context):
-        allow = await self.permission_handler(tool_name, input_data) if self.permission_handler else False
-        return PermissionResultAllow() if allow else PermissionResultDeny()
+    async def _pre_tool_use(self, input_data, tool_use_id, context):
+        tool = input_data.get("tool_name", "")
+        tool_input = input_data.get("tool_input", {})
+        allow = await self.permission_handler(tool, tool_input) if self.permission_handler else False
+        decision = "allow" if allow else "deny"
+        return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision}}
 
     async def query(self, prompt: str) -> None:
         await self._client.query(prompt)

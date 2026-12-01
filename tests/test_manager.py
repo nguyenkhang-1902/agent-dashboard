@@ -68,6 +68,16 @@ async def test_stop_removes_agent_and_record():
     assert mgr.list()==[] and store.recs==[]
 
 
+async def test_stop_clears_paused_crash_survivor_record():
+    async def emit(ev): ...
+    store=MemStore()
+    store.upsert({"agent_id":"old1","task_title":"t","session_id":"s","last_status":"waiting_input"})
+    mgr=AgentManager(lambda resume=None: FakeClient([]), store, emit, CostAggregator())
+    # "old1" is paused: present in the store, no live worker
+    await mgr.stop("old1")
+    assert store.recs==[] and mgr.list()==[]
+
+
 async def test_turn_result_persists_real_session_id_and_status():
     import asyncio
     from agent_dashboard.types import TurnResult

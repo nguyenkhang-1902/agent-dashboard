@@ -65,9 +65,11 @@ class AgentWorker:
     async def send(self, text: str) -> None:
         if self.status not in (AgentStatus.WAITING_INPUT, AgentStatus.ERROR):
             raise AgentBusy(f"agent {self.agent_id} is {self.status.value}")
+        # flip to WORKING before the first await: no yield point between the guard check
+        # and this assignment, so a concurrent send() sees WORKING and is rejected
+        await self._set_status(AgentStatus.WORKING)
         try:
             await self.client.query(text)
-            await self._set_status(AgentStatus.WORKING)
             await self._run()
         except Exception as e:
             await self._fail(e)
