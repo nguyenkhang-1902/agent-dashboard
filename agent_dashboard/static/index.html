@@ -45,6 +45,14 @@
   #tokens b { color: var(--accent2); font-size: 16px; text-shadow: 0 0 12px rgba(34,211,238,.6); }
   .stats { display: flex; gap: 16px; font-size: 13px; color: var(--muted); align-items: center; }
   .stats b { color: #d7deea; }
+  .tabs { display: inline-flex; gap: 3px; background: rgba(16,18,38,.6); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
+  .tab { border: none; background: transparent; padding: 5px 12px; border-radius: 7px; font-size: 13px; font-weight: 600; color: var(--muted); box-shadow: none; }
+  .tab:hover { color: var(--text); transform: none; box-shadow: none; border: none; }
+  .tab.on { background: var(--accent); color: #fff; box-shadow: 0 2px 10px -5px var(--accent); }
+  #sessions { flex: 1 1 300px; min-width: 260px; display: flex; flex-direction: column; gap: 20px; }
+  .emp .sub2 { font-size: 10px; color: #6b73a0; margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .readonly-note { font-size: 12px; color: #a9b0d6; background: rgba(40,46,74,.4); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .transcript .u { color: #93c5fd; }
   main { display: flex; gap: 18px; padding: 18px 22px; align-items: flex-start; }
 
   #roster { flex: 1 1 300px; min-width: 260px; display: flex; flex-direction: column; gap: 20px; }
@@ -165,6 +173,7 @@
 <body>
 <header>
   <h1>🐾 Agent Dashboard</h1>
+  <div class="tabs"><button id="tab-agents" class="tab on">🤖 Agent</button><button id="tab-sessions" class="tab">👁 Session thật</button></div>
   <button id="new-agent" class="primary">+ Nhân viên mới</button>
   <button id="close-all" style="display:none">✕ Đóng hết</button>
   <button id="settings-btn" title="Cài đặt hiển thị">⚙</button>
@@ -174,6 +183,7 @@
 </header>
 <main>
   <div id="roster"></div>
+  <div id="sessions" hidden></div>
   <div id="panels"></div>
 </main>
 
@@ -192,6 +202,6 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.6/Sortable.min.js"></script>
-<script src="app.js?v=10"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>

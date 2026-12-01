@@ -164,6 +164,29 @@ async function answerPermission(id, allow) {
 }
 
 // ---------- multiple chat panels ----------
+function resizeGrips(root, onDone = saveLayout) {
+  const grip = document.createElement("div"); grip.className = "cp-grip"; grip.title = "Kéo sang trái để nới rộng";
+  grip.onmousedown = (e) => {
+    e.preventDefault(); grip.classList.add("drag");
+    const sx = e.clientX, sw = root.offsetWidth;
+    const move = (ev) => { root.style.width = Math.max(300, Math.min(window.innerWidth * 0.95, sw + (sx - ev.clientX))) + "px"; };
+    const up = () => { grip.classList.remove("drag"); document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up); onDone(); };
+    document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);
+  };
+  const corner = document.createElement("div"); corner.className = "cp-corner"; corner.title = "Kéo chỉnh cả rộng & cao cùng lúc";
+  corner.onmousedown = (e) => {
+    e.preventDefault(); corner.classList.add("drag");
+    const sx = e.clientX, sy = e.clientY, sw = root.offsetWidth, sh = root.offsetHeight;
+    const move = (ev) => {
+      root.style.width = Math.max(300, Math.min(window.innerWidth * 0.95, sw + (sx - ev.clientX))) + "px";
+      root.style.height = Math.max(300, Math.min(window.innerHeight * 0.92, sh + (ev.clientY - sy))) + "px";
+    };
+    const up = () => { corner.classList.remove("drag"); document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up); onDone(); };
+    document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);
+  };
+  return [grip, corner];
+}
+
 function buildPanel(id) {
   const p = personaFor(id);
   const root = document.createElement("div"); root.className = "chat-panel"; root.dataset.id = id;
@@ -213,27 +236,7 @@ function buildPanel(id) {
   const resume = btn("Tiếp tục", () => post(`/agents/${id}/resume`)); resume.style.display = "none";
   actions.append(btn("Dừng", async () => { const r = await post(`/agents/${id}/stop`); if (r && r.ok) { forget(id); closePanel(id); renderRoster(); } }, "danger"), resume);
 
-  const grip = document.createElement("div"); grip.className = "cp-grip"; grip.title = "Kéo sang trái để nới rộng";
-  grip.onmousedown = (e) => {
-    e.preventDefault(); grip.classList.add("drag");
-    const startX = e.clientX, startW = root.offsetWidth;
-    const move = (ev) => { root.style.width = Math.max(300, Math.min(window.innerWidth * 0.95, startW + (startX - ev.clientX))) + "px"; };
-    const up = () => { grip.classList.remove("drag"); document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up); saveLayout(); };
-    document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);
-  };
-
-  const corner = document.createElement("div"); corner.className = "cp-corner"; corner.title = "Kéo chỉnh cả rộng & cao cùng lúc";
-  corner.onmousedown = (e) => {
-    e.preventDefault(); corner.classList.add("drag");
-    const sx = e.clientX, sy = e.clientY, sw = root.offsetWidth, sh = root.offsetHeight;
-    const move = (ev) => {
-      root.style.width = Math.max(300, Math.min(window.innerWidth * 0.95, sw + (sx - ev.clientX))) + "px";
-      root.style.height = Math.max(300, Math.min(window.innerHeight * 0.92, sh + (ev.clientY - sy))) + "px";
-    };
-    const up = () => { corner.classList.remove("drag"); document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up); saveLayout(); };
-    document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);
-  };
-
+  const [grip, corner] = resizeGrips(root);
   root.append(head, transcript, perm, chat, prog, actions, grip, corner);
   $("panels").appendChild(root);
   panelEls.set(id, { root, transcript, sub, perm, permText, input, range, progVal, resume });
@@ -262,7 +265,7 @@ function toggleMax(id) {
   p.root.style.width = (p.root.offsetWidth < wide - 20 ? wide : 420) + "px";
   saveLayout();
 }
-function updateChrome() { $("close-all").style.display = openPanels.length ? "" : "none"; }
+function updateChrome() { $("close-all").style.display = (mode === "agents" && openPanels.length) ? "" : "none"; }
 
 function updatePanel(id) {
   const panel = panelEls.get(id); if (!panel) return;
@@ -407,7 +410,109 @@ setInterval(() => {
   document.querySelectorAll("#roster .emp").forEach((el) => { const a = agents.get(el.dataset.id); const tk = el.querySelector(".tok"); if (a && tk) tk.textContent = cardTok(a, el.dataset.id); });
 }, 1000);
 
+// ---------- real-session monitor (read-only) ----------
+let mode = "agents";
+let sessions = [];
+let sessPollTimer = null;
+const SESS_STATUS = { working: "working", waiting: "waiting_input", idle: "paused" };
+const SESS_LABEL = { working: "đang làm", waiting: "tới lượt bạn", idle: "nghỉ" };
+
+function agoText(sec) {
+  const m = Math.round(Date.now() / 1000 / 60 - sec / 60);
+  if (m < 1) return "vừa xong";
+  if (m < 60) return m + " phút trước";
+  const h = Math.floor(m / 60);
+  return h < 24 ? h + " giờ trước" : Math.floor(h / 24) + " ngày trước";
+}
+
+function renderSessions() {
+  const root = $("sessions");
+  root.textContent = "";
+  if (!sessions.length) {
+    const e = document.createElement("div"); e.className = "sec-empty";
+    e.textContent = "Không có session Claude Code hoạt động trong 48h.";
+    root.appendChild(e); return;
+  }
+  for (const sec of SECTIONS) {
+    const list = sessions.filter((s) => STATE_SECTION[SESS_STATUS[s.status]] === sec.key);
+    if (!list.length) continue;
+    const section = document.createElement("div"); section.className = "section";
+    const head = document.createElement("div"); head.className = "sec-head";
+    head.innerHTML = `<span class="dot" style="background:${sec.color};box-shadow:0 0 9px ${sec.color}"></span>${sec.label}<span class="count">${list.length}</span>`;
+    const cards = document.createElement("div"); cards.className = "sec-cards";
+    for (const s of list) {
+      const agst = SESS_STATUS[s.status];
+      const el = document.createElement("div"); el.className = "emp"; el.dataset.st = agst;
+      const p = personaFor(s.session_id); el.style.setProperty("--emp", p.color);
+      el.appendChild(avatarEl(s.session_id));
+      const name = document.createElement("div"); name.className = "name"; name.textContent = s.title;
+      const pill = document.createElement("span"); pill.className = "pill p-" + agst; pill.textContent = SESS_LABEL[s.status];
+      const sub2 = document.createElement("div"); sub2.className = "sub2"; sub2.textContent = s.project;
+      const tk = document.createElement("div"); tk.className = "tok"; tk.textContent = agoText(s.last_activity);
+      el.append(name, pill, sub2, tk);
+      el.onclick = () => openSessionPanel(s);
+      cards.appendChild(el);
+    }
+    section.append(head, cards); root.appendChild(section);
+  }
+}
+
+async function pollSessions() {
+  try {
+    const res = await fetch("/sessions");
+    if (res.ok) { sessions = await res.json(); if (mode === "sessions") renderSessions(); }
+  } catch (e) { /* ignore */ }
+}
+
+async function openSessionPanel(s) {
+  const sid = s.session_id;
+  const existing = document.querySelector(`.session-panel[data-id="${sid}"]`);
+  if (existing) { existing.scrollIntoView({ behavior: "smooth", block: "nearest" }); return; }
+  const root = document.createElement("div"); root.className = "chat-panel session-panel"; root.dataset.id = sid;
+  const head = document.createElement("div"); head.className = "cp-head";
+  const who = document.createElement("div"); who.className = "who"; who.textContent = s.title;
+  const sub = document.createElement("div"); sub.className = "sub"; sub.textContent = s.project;
+  const nameWrap = document.createElement("div"); nameWrap.append(who, sub);
+  const tools = document.createElement("div"); tools.className = "cp-tools";
+  tools.append(btn("–", () => root.classList.toggle("min")), btn("✕", () => root.remove()));
+  head.append(avatarEl(sid), nameWrap, tools);
+  const note = document.createElement("div"); note.className = "readonly-note";
+  note.textContent = "📖 Chỉ đọc — phiên Claude Code thật; không gõ/giao việc vào từ đây được.";
+  const transcript = document.createElement("div"); transcript.className = "transcript"; transcript.textContent = "Đang tải…";
+  const [grip, corner] = resizeGrips(root, () => {});
+  root.append(head, note, transcript, grip, corner);
+  $("panels").appendChild(root);
+  try {
+    const j = await (await fetch(`/sessions/${sid}/transcript`)).json();
+    transcript.textContent = "";
+    if (!j.events.length) { appendLine(transcript, { cls: "", text: "(trống)" }); return; }
+    for (const e of j.events) {
+      if (e.role === "user") appendLine(transcript, { cls: "u", text: "\n🧑 " + e.text + "\n" });
+      else if (e.role === "tool") appendLine(transcript, { cls: "tool", text: e.text + "\n" });
+      else appendLine(transcript, { cls: "", text: "\n🤖 " + e.text + "\n" });
+    }
+  } catch (e) { transcript.textContent = "Lỗi tải transcript."; }
+}
+
+function switchTab(m) {
+  mode = m;
+  $("tab-agents").classList.toggle("on", m === "agents");
+  $("tab-sessions").classList.toggle("on", m === "sessions");
+  $("roster").style.display = m === "agents" ? "flex" : "none";
+  $("sessions").style.display = m === "sessions" ? "flex" : "none";
+  $("new-agent").style.display = m === "agents" ? "" : "none";
+  document.querySelectorAll("#panels .chat-panel").forEach((p) => {
+    const isSess = p.classList.contains("session-panel");
+    p.style.display = (isSess === (m === "sessions")) ? "" : "none";
+  });
+  if (m === "sessions") { pollSessions(); if (!sessPollTimer) sessPollTimer = setInterval(pollSessions, 5000); }
+  else if (sessPollTimer) { clearInterval(sessPollTimer); sessPollTimer = null; }
+  updateChrome();
+}
+$("tab-agents").onclick = () => switchTab("agents");
+$("tab-sessions").onclick = () => switchTab("sessions");
+
 wireSettings();
-updateChrome();
+switchTab("agents");
 refresh();
 connect();

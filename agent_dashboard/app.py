@@ -5,6 +5,7 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from agent_dashboard import session_monitor
 from agent_dashboard.manager import TooManyAgents
 from agent_dashboard.worker import AgentBusy
 
@@ -69,6 +70,18 @@ def create_app(manager) -> FastAPI:
     @app.get("/agents")
     async def list_agents():
         return snapshot()
+
+    # --- read-only monitor of real Claude Code sessions (local file read, no cloud) ---
+    @app.get("/sessions")
+    def list_sessions():
+        return [asdict(s) for s in session_monitor.list_sessions()]
+
+    @app.get("/sessions/{session_id}/transcript")
+    def session_transcript(session_id: str):
+        events = session_monitor.read_transcript(session_id)
+        if events is None:
+            raise HTTPException(404, f"session {session_id} not found")
+        return {"events": events}
 
     @app.post("/agents/{agent_id}/message")
     async def send_message(agent_id: str, body: MessageBody):
