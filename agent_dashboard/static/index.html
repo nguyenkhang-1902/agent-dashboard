@@ -5,57 +5,109 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agent Dashboard</title>
 <style>
+  :root {
+    --bg: #0f1420; --panel: #1a2030; --panel2: #141a28; --line: #2a3346;
+    --text: #e6e9f0; --muted: #8b93a7; --accent: #3b82f6;
+    --working: #f97316; --waiting: #22c55e; --perm: #eab308; --idle: #6b7280; --err: #ef4444;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, sans-serif; background: #f4f5f7; color: #222; }
-  header { display: flex; align-items: center; gap: 16px; padding: 12px 20px; background: #fff; border-bottom: 1px solid #ddd; flex-wrap: wrap; }
-  header h1 { font-size: 18px; margin: 0; }
-  header .note { font-size: 12px; color: #777; flex: 1 1 100%; order: 5; }
-  button { cursor: pointer; border: 1px solid #bbb; background: #fff; border-radius: 6px; padding: 6px 12px; font-size: 14px; }
-  button.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
-  button.danger { color: #b91c1c; border-color: #b91c1c; }
-  #cost { margin-left: auto; font-weight: 600; }
-  #cost.warn { color: #dc2626; }
+  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; gap: 16px; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; letter-spacing: .3px; }
+  header .note { font-size: 12px; color: var(--muted); flex: 1 1 100%; order: 5; }
+  button { cursor: pointer; border: 1px solid var(--line); background: #222a3a; color: var(--text); border-radius: 6px; padding: 6px 12px; font-size: 14px; }
+  button:hover { border-color: #3a4660; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.danger { color: #fff; background: #b91c1c; border-color: #b91c1c; }
+  #cost { margin-left: auto; font-weight: 600; font-size: 14px; }
+  #cost.warn { color: var(--err); }
   main { display: flex; gap: 16px; padding: 16px 20px; align-items: flex-start; }
-  #board { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
-  .card { background: #fff; border: 2px solid transparent; border-radius: 8px; padding: 12px; cursor: pointer; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
-  .card.selected { border-color: #2563eb; }
-  .card .task { font-weight: 600; margin-bottom: 8px; word-break: break-word; }
-  .card .meta { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
-  .card .actions { margin-top: 8px; display: flex; gap: 6px; }
-  .badge { padding: 2px 8px; border-radius: 10px; color: #fff; font-size: 12px; }
-  .st-working { background: #f97316; }
-  .st-waiting_input { background: #16a34a; }
-  .st-waiting_permission { background: #d97706; }
-  .st-error { background: #dc2626; }
-  .st-paused, .st-starting { background: #6b7280; }
-  #detail { flex: 1.4; background: #fff; border-radius: 8px; padding: 12px; box-shadow: 0 1px 2px rgba(0,0,0,.08); display: none; flex-direction: column; gap: 8px; min-height: 300px; }
-  #detail.open { display: flex; }
-  #detail h2 { margin: 0; font-size: 16px; }
-  #transcript { flex: 1; min-height: 240px; max-height: 60vh; overflow-y: auto; background: #111827; color: #e5e7eb; padding: 10px; border-radius: 6px; font-family: ui-monospace, monospace; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+
+  /* roster of "employees" */
+  #roster { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+  .emp { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 10px; cursor: pointer; text-align: center; transition: border-color .15s, transform .1s; position: relative; }
+  .emp:hover { transform: translateY(-2px); }
+  .emp.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .ava { width: 72px; height: 72px; border-radius: 50%; margin: 0 auto 8px; background: #2a3346; display: grid; place-items: center; overflow: hidden; border: 3px solid var(--idle); font-weight: 700; font-size: 26px; color: #cbd5e1; }
+  .emp[data-st="working"] .ava { border-color: var(--working); animation: pulse 1.2s ease-in-out infinite; }
+  .emp[data-st="waiting_input"] .ava { border-color: var(--waiting); }
+  .emp[data-st="waiting_permission"] .ava { border-color: var(--perm); animation: pulse 1.2s ease-in-out infinite; }
+  .emp[data-st="error"] .ava { border-color: var(--err); }
+  .emp[data-st="paused"] .ava, .emp[data-st="starting"] .ava { border-color: var(--idle); }
+  .ava img { width: 100%; height: 100%; object-fit: cover; }
+  @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(249,115,22,.5); } 50% { box-shadow: 0 0 0 6px rgba(249,115,22,0); } }
+  .emp .name { font-weight: 700; font-size: 15px; }
+  .emp .pill { display: inline-block; margin-top: 5px; padding: 2px 9px; border-radius: 10px; font-size: 11px; color: #fff; }
+  .p-working { background: var(--working); } .p-waiting_input { background: var(--waiting); }
+  .p-waiting_permission { background: var(--perm); color: #1a1a1a; } .p-error { background: var(--err); }
+  .p-paused, .p-starting { background: var(--idle); }
+  .emp .task { font-size: 11px; color: var(--muted); margin-top: 6px; line-height: 1.3; max-height: 2.6em; overflow: hidden; }
+  .emp .cost { font-size: 11px; color: var(--muted); margin-top: 5px; }
+  .emp .row { margin-top: 8px; display: flex; gap: 5px; justify-content: center; }
+  .emp .row button { padding: 3px 8px; font-size: 12px; }
+  #roster .empty { color: var(--muted); font-size: 14px; padding: 30px 0; grid-column: 1/-1; text-align: center; }
+
+  /* chat panel */
+  #chat-panel { flex: 1.5; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-height: 420px; position: sticky; top: 16px; }
+  #chat-panel .ph { color: var(--muted); margin: auto; text-align: center; }
+  .cp-head { display: flex; align-items: center; gap: 10px; }
+  .cp-head .ava { width: 40px; height: 40px; margin: 0; font-size: 16px; border-width: 2px; }
+  .cp-head .who { font-weight: 700; font-size: 16px; }
+  .cp-head .sub { font-size: 12px; color: var(--muted); }
+  #transcript { flex: 1; min-height: 240px; max-height: 58vh; overflow-y: auto; background: var(--panel2); color: #d7deea; padding: 12px; border-radius: 8px; font-family: ui-monospace, "Cascadia Code", monospace; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
   #transcript .tool { color: #fbbf24; }
-  #perm { display: none; gap: 8px; align-items: center; background: #fef3c7; padding: 8px; border-radius: 6px; }
+  #perm { display: none; gap: 8px; align-items: center; background: #3a300f; color: #fde68a; padding: 9px; border-radius: 8px; font-size: 13px; }
   #perm.show { display: flex; }
   #chat { display: flex; gap: 8px; }
-  #chat input { flex: 1; padding: 6px 8px; font-size: 14px; }
+  #chat input { flex: 1; padding: 8px 10px; font-size: 14px; background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 6px; }
+  .cp-actions { display: flex; gap: 8px; }
+
+  /* new-agent modal */
+  #modal { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; place-items: center; z-index: 10; }
+  #modal.show { display: grid; }
+  #modal .box { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; width: min(420px, 92vw); display: flex; flex-direction: column; gap: 12px; }
+  #modal h3 { margin: 0; font-size: 16px; }
+  #modal .ava-prev { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; }
+  #modal .ava-prev .ava { width: 44px; height: 44px; margin: 0; font-size: 16px; border-width: 2px; }
+  #modal textarea { width: 100%; min-height: 80px; resize: vertical; padding: 8px 10px; font: inherit; font-size: 14px; background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 6px; }
+  #modal .row { display: flex; justify-content: flex-end; gap: 8px; }
 </style>
 </head>
 <body>
 <header>
-  <h1>Agent Dashboard</h1>
+  <h1>🧑‍💼 Agent Dashboard</h1>
   <button id="new-agent" class="primary">+ Nhân viên mới</button>
   <div id="cost">Tổng: $0.0000</div>
   <div class="note">Kết nối Claude cloud → chỉ dùng cho dự án không nhạy cảm / công khai.</div>
 </header>
 <main>
-  <div id="board"></div>
-  <section id="detail">
-    <h2 id="detail-title"></h2>
-    <div id="transcript"></div>
-    <div id="perm"><span id="perm-text"></span><button id="allow" class="primary">Allow</button><button id="deny" class="danger">Deny</button></div>
-    <form id="chat"><input id="chat-input" placeholder="Nhắn cho agent..." autocomplete="off"><button class="primary">Gửi</button></form>
-    <div><button id="stop" class="danger">Stop</button> <button id="resume" style="display:none">Resume</button> <button id="close">Đóng</button></div>
-  </section>
+  <div id="roster"></div>
+  <aside id="chat-panel">
+    <div class="ph" id="chat-ph">Chọn một nhân viên bên trái để xem hội thoại & giao việc.</div>
+    <div class="cp-head" id="cp-head" style="display:none">
+      <div class="ava" id="cp-ava"></div>
+      <div><div class="who" id="cp-who"></div><div class="sub" id="cp-sub"></div></div>
+    </div>
+    <div id="transcript" style="display:none"></div>
+    <div id="perm"><span id="perm-text"></span><button id="allow" class="primary">Cho phép</button><button id="deny" class="danger">Từ chối</button></div>
+    <form id="chat" style="display:none"><input id="chat-input" placeholder="Nhắn cho nhân viên..." autocomplete="off"><button class="primary">Gửi</button></form>
+    <div class="cp-actions" id="cp-actions" style="display:none">
+      <button id="stop" class="danger">Dừng</button>
+      <button id="resume" style="display:none">Tiếp tục</button>
+      <button id="close">Đóng</button>
+    </div>
+  </aside>
 </main>
-<script src="app.js"></script>
+
+<div id="modal">
+  <div class="box">
+    <h3>Giao việc cho nhân viên mới</h3>
+    <div class="ava-prev"><div class="ava" id="modal-ava"></div><span id="modal-name"></span></div>
+    <textarea id="modal-task" placeholder="Mô tả công việc... (vd: liệt kê file trong thư mục này và tóm tắt cấu trúc)"></textarea>
+    <div class="row"><button id="modal-cancel">Hủy</button><button id="modal-ok" class="primary">Tạo &amp; giao việc</button></div>
+  </div>
+</div>
+
+<script src="app.js?v=2"></script>
 </body>
 </html>
