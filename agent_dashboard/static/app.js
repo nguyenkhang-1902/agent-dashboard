@@ -222,7 +222,19 @@ function buildPanel(id) {
     document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);
   };
 
-  root.append(head, transcript, perm, chat, prog, actions, grip);
+  const corner = document.createElement("div"); corner.className = "cp-corner"; corner.title = "Kéo chỉnh cả rộng & cao cùng lúc";
+  corner.onmousedown = (e) => {
+    e.preventDefault(); corner.classList.add("drag");
+    const sx = e.clientX, sy = e.clientY, sw = root.offsetWidth, sh = root.offsetHeight;
+    const move = (ev) => {
+      root.style.width = Math.max(300, Math.min(window.innerWidth * 0.95, sw + (sx - ev.clientX))) + "px";
+      root.style.height = Math.max(300, Math.min(window.innerHeight * 0.92, sh + (ev.clientY - sy))) + "px";
+    };
+    const up = () => { corner.classList.remove("drag"); document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up); saveLayout(); };
+    document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);
+  };
+
+  root.append(head, transcript, perm, chat, prog, actions, grip, corner);
   $("panels").appendChild(root);
   panelEls.set(id, { root, transcript, sub, perm, permText, input, range, progVal, resume });
   updatePanel(id);
@@ -324,7 +336,7 @@ function connect() {
 // ---------- layout persistence ----------
 function saveLayout() {
   try {
-    const panels = openPanels.map((id) => { const p = panelEls.get(id); return { id, width: p ? p.root.style.width : "", min: p ? p.root.classList.contains("min") : false }; });
+    const panels = openPanels.map((id) => { const p = panelEls.get(id); return { id, width: p ? p.root.style.width : "", height: p ? p.root.style.height : "", min: p ? p.root.classList.contains("min") : false }; });
     localStorage.setItem(LS_LAYOUT, JSON.stringify({ panels }));
   } catch (e) { /* storage blocked */ }
 }
@@ -335,7 +347,7 @@ function restoreLayout() {
     if (!agents.has(it.id) || panelEls.has(it.id)) continue;
     openPanel(it.id);
     const p = panelEls.get(it.id);
-    if (p) { if (it.width) p.root.style.width = it.width; if (it.min) p.root.classList.add("min"); }
+    if (p) { if (it.width) p.root.style.width = it.width; if (it.height) p.root.style.height = it.height; if (it.min) p.root.classList.add("min"); }
   }
 }
 
