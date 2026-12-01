@@ -58,6 +58,47 @@ def test_websocket_snapshot_then_events():
             assert ev["type"]=="agent_created" and ev["agent_id"]==aid
 
 
+def test_providers_endpoint_reports_claude_and_gemini():
+    with TestClient(build()) as cl:
+        pv = cl.get("/providers").json()
+        assert pv["claude"] is True and "gemini" in pv
+
+
+def test_team_bad_lead_returns_400():
+    with TestClient(build()) as cl:
+        r = cl.post("/team", json={"task": "x", "members": {"worker": "claude"}, "lead": "ghost"})
+        assert r.status_code == 400
+
+
+def test_team_streams_steps_and_done(monkeypatch):
+    from agent_dashboard import app as app_mod
+    from agent_dashboard.drivers import FakeDriver
+
+    scripts = {
+        "claude": ['{"action":"message","to_role":"reviewer","message":"look"}',
+                   '{"action":"finalize","final_response":"done"}'],
+        "gemini": ['{"action":"message","to_role":"worker","message":"ok"}'],
+    }
+    monkeypatch.setattr(app_mod, "build_driver", lambda prov: FakeDriver(prov, scripts[prov]))
+
+    with TestClient(build()) as cl:
+        with cl.websocket_connect("/ws") as ws:
+            assert ws.receive_json()["type"] == "snapshot"
+            r = cl.post("/team", json={"task": "X", "members": {"worker": "claude", "reviewer": "gemini"},
+                                       "lead": "worker", "max_turns": 6})
+            assert r.status_code == 200
+            evs = []
+            while True:
+                e = ws.receive_json()
+                evs.append(e)
+                if e["type"] == "team_done":
+                    break
+            steps = [e for e in evs if e["type"] == "team_step"]
+            assert steps[-1]["action"] == "finalize" and steps[-1]["final_response"] == "done"
+            assert any(s["provider"] == "gemini" for s in steps)
+            assert evs[-1]["reason"] == "finalized"
+
+
 def test_message_to_busy_agent_returns_409():
     from agent_dashboard.types import AgentStatus
     mgr=AgentManager(lambda resume=None: FakeClient([]), MemStore(), None, CostAggregator())

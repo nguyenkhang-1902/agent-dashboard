@@ -1,4 +1,6 @@
+import asyncio
 import re
+import shutil
 from dataclasses import asdict
 from pathlib import Path
 
@@ -7,7 +9,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from agent_dashboard import session_monitor
+from agent_dashboard.drivers import build_driver
 from agent_dashboard.manager import TooManyAgents
+from agent_dashboard.team import TeamRuntime
 from agent_dashboard.worker import AgentBusy
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -47,6 +51,18 @@ class ProgressBody(BaseModel):
     progress: int
 
 
+class TeamBody(BaseModel):
+    task: str
+    members: dict[str, str]  # role -> provider ("claude" | "gemini")
+    lead: str
+    max_turns: int = 6
+
+
+def _available_providers() -> dict[str, bool]:
+    # claude runs via the bundled SDK binary (no PATH entry); gemini is a PATH CLI
+    return {"claude": True, "gemini": shutil.which("gemini") is not None}
+
+
 def create_app(manager) -> FastAPI:
     app = FastAPI()
     hub = EventHub()
@@ -83,6 +99,33 @@ def create_app(manager) -> FastAPI:
         if events is None:
             raise HTTPException(404, f"session {session_id} not found")
         return {"events": events}
+
+    @app.get("/providers")
+    def list_providers():
+        return _available_providers()
+
+    @app.post("/team")
+    async def run_team(body: TeamBody):
+        if body.lead not in body.members:
+            raise HTTPException(400, "lead phải nằm trong members")
+        try:
+            drivers = {role: build_driver(prov) for role, prov in body.members.items()}
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        providers = dict(body.members)
+        max_turns = max(1, min(12, body.max_turns))
+        runtime = TeamRuntime(drivers, providers, lead=body.lead, max_turns=max_turns)
+
+        async def on_step(step):
+            await hub.broadcast({"type": "team_step", **asdict(step)})
+
+        async def drive():
+            steps = await runtime.run(body.task, on_step)
+            reason = "finalized" if steps and steps[-1].action == "finalize" else "max_turns"
+            await hub.broadcast({"type": "team_done", "reason": reason, "turns": len(steps)})
+
+        asyncio.create_task(drive())
+        return {"ok": True}
 
     @app.post("/agents/{agent_id}/message")
     async def send_message(agent_id: str, body: MessageBody):

@@ -1,3 +1,4 @@
+import inspect
 import json
 from collections import Counter
 from dataclasses import dataclass
@@ -65,6 +66,11 @@ class TeamRuntime:
         )
 
     async def run(self, task, on_step) -> list[TeamStep]:
+        async def emit(step):
+            res = on_step(step)  # on_step may be sync (tests) or async (WS broadcast)
+            if inspect.isawaitable(res):
+                await res
+
         steps: list[TeamStep] = []
         current = self.lead
         sender = "user"
@@ -86,7 +92,7 @@ class TeamRuntime:
             if action == "finalize" and current == self.lead:
                 step = TeamStep(turn, "finalize", current, None, msg, prov, d.get("final_response", msg))
                 steps.append(step)
-                on_step(step)
+                await emit(step)
                 return steps
             if action == "finalize":  # non-lead cannot end; treat as a nudge to the lead
                 to_role = self.lead
@@ -101,6 +107,6 @@ class TeamRuntime:
 
             step = TeamStep(turn, "message", current, to_role, msg, prov)
             steps.append(step)
-            on_step(step)
+            await emit(step)
             sender, current = current, to_role
         return steps  # hit max_turns: stop cleanly, no false finalize
