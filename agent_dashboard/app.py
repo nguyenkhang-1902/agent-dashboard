@@ -37,6 +37,12 @@ class EventHub:
 
 class TaskBody(BaseModel):
     task: str
+    model: str | None = None  # SDK model alias (opus/sonnet/haiku); None -> default
+    cwd: str | None = None  # working dir for the agent; None -> server cwd
+
+
+class ForkBody(BaseModel):
+    text: str
 
 
 class MessageBody(BaseModel):
@@ -84,8 +90,21 @@ def create_app(manager) -> FastAPI:
 
     @app.post("/agents")
     async def create_agent(body: TaskBody):
+        if body.cwd and not Path(body.cwd).is_dir():
+            raise HTTPException(400, f"thư mục không tồn tại: {body.cwd}")
         try:
-            return {"agent_id": await manager.create(body.task)}
+            return {"agent_id": await manager.create(body.task, model=body.model, cwd=body.cwd)}
+        except TooManyAgents as e:
+            raise HTTPException(409, str(e))
+
+    @app.post("/agents/{agent_id}/fork")
+    async def fork_agent(agent_id: str, body: ForkBody):
+        try:
+            return {"child_id": await manager.fork(agent_id, body.text)}
+        except KeyError:
+            raise HTTPException(404, f"unknown agent {agent_id}")
+        except ValueError as e:  # parent hasn't produced a session yet
+            raise HTTPException(409, str(e))
         except TooManyAgents as e:
             raise HTTPException(409, str(e))
 
@@ -267,10 +286,10 @@ def main() -> None:
         os.environ["ANTHROPIC_API_KEY"] = cfg.anthropic_api_key
     # else: no key -> leave env untouched so the bundled claude binary uses the subscription login
 
-    def client_factory(resume=None, cwd=None):
+    def client_factory(resume=None, cwd=None, model=None, fork_session=False):
         from agent_dashboard.sdk_client import RealClient  # lazy: keeps SDK out of tests
 
-        return RealClient(resume=resume, cwd=cwd)
+        return RealClient(resume=resume, cwd=cwd, model=model, fork_session=fork_session)
 
     manager = AgentManager(
         client_factory, StateStore(Path("state.json")), None, CostAggregator(), max_agents=cfg.max_agents

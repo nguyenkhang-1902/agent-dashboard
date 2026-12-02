@@ -82,6 +82,19 @@
   .sec-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 15px; min-height: 8px; }
   .sec-empty { color: #6b73a0; font-size: 13px; font-style: italic; padding: 6px 0; }
 
+  /* fork lineage: a family of forked cards, grouped in a tinted box with SVG threads inside */
+  .family { border: 1px solid var(--fam, var(--line)); border-left: 4px solid var(--fam, var(--accent));
+    border-radius: 12px; padding: 12px 14px; margin-bottom: 18px;
+    background: color-mix(in srgb, var(--fam, #7c6ded) 8%, transparent); }
+  .family-head { font-size: 12px; font-weight: 800; color: var(--fam, var(--muted)); text-transform: uppercase;
+    letter-spacing: .5px; margin-bottom: 12px; display: flex; align-items: center; gap: 7px; }
+  .family-tree { position: relative; }
+  .family-threads { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; overflow: visible; }
+  .family-threads .thread { fill: none; stroke: var(--fam, #7c6ded); stroke-width: 2; opacity: .55; }
+  .family-level { display: flex; flex-wrap: wrap; gap: 15px; justify-content: center; position: relative; z-index: 1; margin-bottom: 20px; }
+  .family-level:last-child { margin-bottom: 0; }
+  .family-tree .emp { max-width: 168px; }
+
   .emp { border-radius: 12px; padding: 15px 11px; cursor: pointer; text-align: center; position: relative;
     background: linear-gradient(160deg, rgba(48,42,96,.42), rgba(16,19,42,.58));
     border: 1px solid var(--line); border-top: 3px solid var(--emp, #888);
@@ -187,6 +200,9 @@
   #modal .hint { color: var(--muted); font-size: 13px; }
   #modal textarea { width: 100%; min-height: 84px; resize: vertical; padding: 9px 11px; font: inherit; font-size: 14px; background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 8px; }
   #modal textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 14px -4px var(--accent); }
+  #modal .modal-opts { display: flex; gap: 14px; flex-wrap: wrap; }
+  #modal .modal-opts label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); flex: 1; min-width: 130px; }
+  #modal .modal-opts select, #modal .modal-opts input { padding: 7px 9px; font: inherit; font-size: 13px; background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 8px; }
   #modal .row { display: flex; justify-content: flex-end; gap: 8px; }
 </style>
 </head>
@@ -235,11 +251,20 @@
     <h3>Giao việc cho nhân viên mới</h3>
     <div class="hint">Tên & con vật sẽ được gán tự động khi tạo.</div>
     <textarea id="modal-task" placeholder="Mô tả công việc... (vd: liệt kê file trong thư mục này và tóm tắt cấu trúc)"></textarea>
+    <div class="modal-opts">
+      <label>Model<select id="modal-model">
+        <option value="">Mặc định</option>
+        <option value="opus">opus</option>
+        <option value="sonnet">sonnet</option>
+        <option value="haiku">haiku</option>
+      </select></label>
+      <label>Thư mục làm việc<input id="modal-cwd" type="text" placeholder="để trống = D:\agent-dashboard"></label>
+    </div>
     <div class="row"><button id="modal-cancel">Hủy</button><button id="modal-ok" class="primary">Tạo &amp; giao việc</button></div>
   </div>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.6/Sortable.min.js"></script>
-<script src="app.js?v=18"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>

@@ -140,13 +140,89 @@ function card(id, a) {
     ["Cho phép", () => answerPermission(id, true), "primary"],
     ["Từ chối", () => answerPermission(id, false), "danger"],
   ]));
+  // fork once the agent has a session to branch from (not while just starting / paused)
+  if (["waiting_input", "working", "error"].includes(a.status))
+    el.appendChild(rowButtons([["⑂ Fork", () => forkAgent(id)]]));
   el.onclick = () => openPanel(id);
   return el;
 }
 
+// group visible agents into fork families (root + its forked descendants, >=2 members).
+// A card whose parent isn't visible roots its own family; singletons fall through to status sections.
+function buildFamilies(ids) {
+  const vset = new Set(ids);
+  const childrenOf = new Map();
+  const roots = [];
+  for (const id of ids) {
+    const pid = (agents.get(id) || {}).parent_id;
+    if (pid && vset.has(pid)) { if (!childrenOf.has(pid)) childrenOf.set(pid, []); childrenOf.get(pid).push(id); }
+    else roots.push(id);
+  }
+  const families = [], inFamily = new Set();
+  for (const root of roots) {
+    const levels = [[root]], members = [root];
+    let frontier = [root];
+    while (frontier.length) {
+      const next = [];
+      for (const n of frontier) for (const c of childrenOf.get(n) || []) { next.push(c); members.push(c); }
+      if (!next.length) break;
+      levels.push(next); frontier = next;
+    }
+    if (members.length > 1) { families.push({ root, levels, childrenOf }); members.forEach((m) => inFamily.add(m)); }
+  }
+  return { families, singletons: ids.filter((id) => !inFamily.has(id)) };
+}
+
+const svgns = "http://www.w3.org/2000/svg";
+let familyBoxes = [];
+
+function familyBox(fam) {
+  const famColor = COLORS[hashId(fam.root) % COLORS.length];
+  const box = document.createElement("div"); box.className = "family"; box.style.setProperty("--fam", famColor);
+  const count = fam.levels.reduce((n, l) => n + l.length, 0);
+  const head = document.createElement("div"); head.className = "family-head";
+  head.innerHTML = `👪 Gia đình <span style="opacity:.7">· ${count} thành viên (fork)</span>`;
+  const tree = document.createElement("div"); tree.className = "family-tree";
+  const svg = document.createElementNS(svgns, "svg"); svg.setAttribute("class", "family-threads");
+  tree.appendChild(svg);
+  const cardMap = new Map();
+  for (const level of fam.levels) {
+    const row = document.createElement("div"); row.className = "family-level";
+    for (const id of level) { const c = card(id, agents.get(id)); cardMap.set(id, c); row.appendChild(c); }
+    tree.appendChild(row);
+  }
+  box.append(head, tree);
+  familyBoxes.push({ tree, svg, childrenOf: fam.childrenOf, cardMap });
+  return box;
+}
+
+function drawThreads({ tree, svg, childrenOf, cardMap }) {
+  const box = tree.getBoundingClientRect();
+  if (!box.width) return;  // hidden tab: rects are 0, redraw when it shows
+  svg.setAttribute("width", box.width); svg.setAttribute("height", box.height);
+  while (svg.firstChild) svg.removeChild(svg.firstChild);
+  for (const [pid, kids] of childrenOf) {
+    const pEl = cardMap.get(pid); if (!pEl) continue;
+    const pr = pEl.getBoundingClientRect();
+    const px = pr.left + pr.width / 2 - box.left, py = pr.bottom - box.top;
+    for (const kid of kids) {
+      const kEl = cardMap.get(kid); if (!kEl) continue;
+      const kr = kEl.getBoundingClientRect();
+      const kx = kr.left + kr.width / 2 - box.left, ky = kr.top - box.top;
+      const mid = (py + ky) / 2;
+      const path = document.createElementNS(svgns, "path"); path.setAttribute("class", "thread");
+      path.setAttribute("d", `M${px},${py} C${px},${mid} ${kx},${mid} ${kx},${ky}`);
+      svg.appendChild(path);
+    }
+  }
+}
+function redrawThreads() { familyBoxes.forEach(drawThreads); }
+window.addEventListener("resize", () => requestAnimationFrame(redrawThreads));
+
 function renderRoster() {
   const root = $("roster");
   sortables.forEach((s) => s.destroy()); sortables = [];
+  familyBoxes = [];
   root.textContent = "";
   const rosterIds = [...agents.keys()].filter((id) => !takenOver.has(id));  // taken-over sessions chat in the Session tab
   if (rosterIds.length === 0) {
@@ -154,8 +230,10 @@ function renderRoster() {
     empty.textContent = "Chưa có nhân viên nào. Bấm “+ Nhân viên mới” để giao việc.";
     root.appendChild(empty); renderTotal(); return;
   }
+  const { families, singletons } = buildFamilies(rosterIds);
+  families.forEach((fam) => root.appendChild(familyBox(fam)));  // fork families on top, as grouped boxes
   for (const sec of SECTIONS) {
-    const ids = rosterIds.filter((id) => STATE_SECTION[agents.get(id).status] === sec.key).sort((a, b) => orderRank(a) - orderRank(b));
+    const ids = singletons.filter((id) => STATE_SECTION[agents.get(id).status] === sec.key).sort((a, b) => orderRank(a) - orderRank(b));
     if (ids.length === 0) continue;
     const section = document.createElement("div"); section.className = "section";
     const head = document.createElement("div"); head.className = "sec-head";
@@ -166,12 +244,20 @@ function renderRoster() {
     if (window.Sortable) sortables.push(new Sortable(cards, { animation: 150, draggable: ".emp", ghostClass: "dragging", group: "sec-" + sec.key, onEnd: saveOrder }));
   }
   renderTotal();
+  requestAnimationFrame(redrawThreads);
 }
 function saveOrder() { userOrder = [...document.querySelectorAll(".emp")].map((el) => el.dataset.id); }
 
 async function answerPermission(id, allow) {
   const r = await post(`/agents/${id}/permission`, { allow });
   if (r && r.ok) { pending.delete(id); updatePanel(id); renderRoster(); }
+}
+
+async function forkAgent(id) {
+  const text = prompt("Hướng đi mới cho bản fork (gửi làm tin nhắn đầu cho con):");
+  if (!text || !text.trim()) return;
+  const r = await post(`/agents/${id}/fork`, { text: text.trim() }, [409]);
+  if (r && r.status === 409) alert("Không fork được: " + (await r.text()));
 }
 
 // ---------- multiple chat panels ----------
@@ -322,7 +408,7 @@ function handle(ev) {
       if (!layoutRestored) { layoutRestored = true; restoreLayout(); }
       break;
     case "agent_created":
-      upsert({ agent_id: id, task: ev.task, status: "starting", cost_usd: 0, tokens: 0, turns: 0, work_seconds: 0, progress: 0 });
+      upsert({ agent_id: id, task: ev.task, status: "starting", cost_usd: 0, tokens: 0, turns: 0, work_seconds: 0, progress: 0, parent_id: ev.parent_id || null });
       renderRoster();
       break;
     case "status_change":
@@ -508,14 +594,17 @@ function wireSettings() {
 }
 
 // ---------- new-agent modal ----------
-function openModal() { $("modal-task").value = ""; $("modal").classList.add("show"); $("modal-task").focus(); }
+function openModal() { $("modal-task").value = ""; $("modal-cwd").value = ""; $("modal-model").value = ""; $("modal").classList.add("show"); $("modal-task").focus(); }
 function closeModal() { $("modal").classList.remove("show"); }
 async function submitModal() {
   const task = $("modal-task").value.trim();
   if (!task) { $("modal-task").focus(); return; }
-  const res = await post("/agents", { task }, [409]);
+  const model = $("modal-model").value || null;  // "" -> default model
+  const cwd = $("modal-cwd").value.trim() || null;  // "" -> server cwd
+  const res = await post("/agents", { task, model, cwd }, [409, 400]);
   if (!res) return;
   if (res.status === 409) { alert("Đã đủ số nhân viên tối đa (3). Hãy dừng bớt một người."); return; }
+  if (res.status === 400) { alert("Thư mục không tồn tại: " + cwd); return; }
   closeModal();
 }
 $("new-agent").onclick = openModal;
@@ -684,6 +773,7 @@ function switchTab(m) {
   if (m === "sessions") { pollSessions(); if (!sessPollTimer) sessPollTimer = setInterval(pollSessions, 5000); }
   else if (sessPollTimer) { clearInterval(sessPollTimer); sessPollTimer = null; }
   if (m === "team") buildTeamSetup();
+  if (m === "agents") requestAnimationFrame(redrawThreads);  // rects are valid only once the roster is visible
   updateChrome();
 }
 $("tab-agents").onclick = () => switchTab("agents");

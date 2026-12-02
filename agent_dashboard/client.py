@@ -15,8 +15,11 @@ class AgentClient(Protocol):
 
 
 class FakeClient:
-    def __init__(self, scripted: list, cwd: str | None = None):
+    def __init__(self, scripted: list, cwd: str | None = None,
+                 model: str | None = None, fork_session: bool = False):
         self.cwd = cwd  # accepted so the manager's client_factory(resume=, cwd=) signature matches
+        self.model = model
+        self.fork_session = fork_session
         self._turns: list[list] = [scripted]
         self._turn_index = 0
         self._queried = False

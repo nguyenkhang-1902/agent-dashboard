@@ -41,6 +41,7 @@ class AgentView:
     turns: int = 0
     work_seconds: float = 0.0
     progress: int = 0
+    parent_id: str | None = None  # forked-from agent/session id; None for roots
 
 
 def make_event(type: str, agent_id: str, **kw) -> dict:
