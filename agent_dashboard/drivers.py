@@ -36,4 +36,8 @@ def build_driver(provider: str) -> AgentDriver:
         from agent_dashboard.drivers_gemini import GeminiCliDriver
 
         return GeminiCliDriver()
+    if provider == "codex":
+        from agent_dashboard.drivers_codex import CodexCliDriver
+
+        return CodexCliDriver()
     raise ValueError(f"unknown provider {provider}")
