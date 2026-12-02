@@ -3,14 +3,16 @@ import time
 from typing import Awaitable, Callable
 
 from agent_dashboard.types import (
-    AgentStatus, AssistantText, ToolUse, TurnResult, make_event,
+    AgentStatus, AssistantText, ToolResult, ToolUse, TurnResult, make_event,
 )
 
 class AgentBusy(Exception):
     pass
 
 
-SAFE_TOOLS = {"Read", "Edit", "Write", "Glob", "Grep", "TodoWrite", "Skill"}
+# "mcp__image__generate_image": the in-process Gemini image tool, auto-allowed per user request
+# (literal string keeps worker.py free of the SDK import so tests run without claude_agent_sdk)
+SAFE_TOOLS = {"Read", "Edit", "Write", "Glob", "Grep", "TodoWrite", "Skill", "mcp__image__generate_image"}
 
 
 class AgentWorker:
@@ -109,6 +111,12 @@ class AgentWorker:
         elif isinstance(m, ToolUse):
             self.transcript.append({"type": "tool_use", "name": m.name, "input": m.input})
             await self.emit(make_event("tool_use", self.agent_id, name=m.name, input=m.input))
+        elif isinstance(m, ToolResult):
+            # only surface image results (they carry a /generated/ path) so the UI can render
+            # the picture reliably; other tool results stay out of the chat to avoid noise
+            if "/generated/" in m.text:
+                self.transcript.append({"type": "text", "text": m.text})
+                await self.emit(make_event("text_delta", self.agent_id, text=m.text))
         elif isinstance(m, TurnResult):
             ok = m.subtype == "success"
             await self.emit(make_event(

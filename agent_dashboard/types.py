@@ -23,6 +23,11 @@ class ToolUse:
 
 
 @dataclass
+class ToolResult:
+    text: str
+
+
+@dataclass
 class TurnResult:
     session_id: str | None
     cost_usd: float

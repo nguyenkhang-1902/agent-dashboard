@@ -1,6 +1,6 @@
 from agent_dashboard.worker import AgentWorker
 from agent_dashboard.client import FakeClient
-from agent_dashboard.types import AgentStatus, AssistantText, ToolUse, TurnResult
+from agent_dashboard.types import AgentStatus, AssistantText, ToolResult, ToolUse, TurnResult
 
 
 class CostStub:
@@ -25,6 +25,17 @@ async def test_happy_path_transitions():
     assert "text_delta" in types and "tool_use" in types and "result" in types
     assert w.status == AgentStatus.WAITING_INPUT
     assert len(cost.added) == 1
+
+
+async def test_image_tool_result_surfaces_as_text_but_other_results_do_not():
+    w, events, _ = await run_worker([
+        ToolResult("grep output: 400 lines of noise"),       # non-image: stays silent
+        ToolResult("Đã tạo ảnh: /generated/abc.png\nxong"),  # image: surfaced for rendering
+        TurnResult("s1", 0.01, 1, 1, "success"),
+    ])
+    texts = [e["text"] for e in events if e["type"] == "text_delta"]
+    assert any("/generated/abc.png" in t for t in texts)
+    assert not any("grep output" in t for t in texts)
 
 
 async def test_error_subtype_sets_error():

@@ -10,3 +10,4 @@ venv/
 .env
 state.json
 agent_uploads/
+generated/
