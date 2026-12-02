@@ -14,7 +14,7 @@ class MemStore:
 
 
 def build(max_agents=3):
-    def factory(resume=None):
+    def factory(resume=None, cwd=None):
         return FakeClient([AssistantText("hi"), TurnResult("s1",0.01,1,1,"success")])
     mgr=AgentManager(factory, MemStore(), None, CostAggregator(), max_agents=max_agents)
     return create_app(mgr)
@@ -133,8 +133,46 @@ def test_team_streams_steps_and_done(monkeypatch):
 
 def test_message_to_busy_agent_returns_409():
     from agent_dashboard.types import AgentStatus
-    mgr=AgentManager(lambda resume=None: FakeClient([]), MemStore(), None, CostAggregator())
+    mgr=AgentManager(lambda resume=None, cwd=None: FakeClient([]), MemStore(), None, CostAggregator())
     with TestClient(create_app(mgr)) as cl:
         aid=cl.post("/agents", json={"task":"x"}).json()["agent_id"]
         mgr.get(aid).status=AgentStatus.WORKING
         assert cl.post(f"/agents/{aid}/message", json={"text":"y"}).status_code==409
+
+
+def _takeover_app(monkeypatch, session):
+    from agent_dashboard import session_monitor
+    monkeypatch.setattr(session_monitor, "get_session", lambda sid: session)
+    calls=[]
+    def factory(resume=None, cwd=None):
+        calls.append((resume, cwd)); return FakeClient([])
+    mgr=AgentManager(factory, MemStore(), None, CostAggregator())
+    return create_app(mgr), calls
+
+
+def _sv(status):
+    from agent_dashboard.session_monitor import SessionView
+    return SessionView("s1", "/real/cwd", "title", status, 0.0)
+
+
+def test_takeover_unknown_session_404(monkeypatch):
+    app,calls=_takeover_app(monkeypatch, None)
+    with TestClient(app) as cl:
+        assert cl.post("/sessions/s1/takeover", json={"text":"x"}).status_code==404
+    assert calls==[]
+
+
+def test_takeover_working_session_409_no_launch(monkeypatch):
+    app,calls=_takeover_app(monkeypatch, _sv("working"))
+    with TestClient(app) as cl:
+        assert cl.post("/sessions/s1/takeover", json={"text":"x"}).status_code==409
+    assert calls==[]
+
+
+def test_takeover_idle_session_200_uses_project_as_cwd(monkeypatch):
+    app,calls=_takeover_app(monkeypatch, _sv("idle"))
+    with TestClient(app) as cl:
+        r=cl.post("/sessions/s1/takeover", json={"text":"x"})
+        assert r.status_code==200 and r.json()=={"ok":True}
+        assert cl.get("/agents").json()==[]
+    assert calls==[("s1","/real/cwd")]

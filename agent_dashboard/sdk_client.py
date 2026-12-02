@@ -13,8 +13,9 @@ from agent_dashboard.types import AssistantText, ToolUse, TurnResult
 
 
 class RealClient:
-    def __init__(self, resume: str | None = None):
+    def __init__(self, resume: str | None = None, cwd: str | None = None):
         self._resume = resume
+        self._cwd = cwd  # real project dir when taking over a session, so tools run in the right repo
         self._client: ClaudeSDKClient | None = None
         self.session_id: str | None = None
         self.permission_handler = None
@@ -22,6 +23,7 @@ class RealClient:
     async def connect(self) -> None:
         options = ClaudeAgentOptions(
             resume=self._resume,
+            cwd=self._cwd,
             permission_mode="default",
             skills="all",  # enable the user's skills for the agent (SDK wires Skill tool + setting_sources)
             # Gate tools via a PreToolUse hook: unlike can_use_tool it fires for EVERY tool

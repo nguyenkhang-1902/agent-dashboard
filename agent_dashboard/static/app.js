@@ -43,6 +43,7 @@ const pending = new Map();
 const openPanels = [];
 const panelEls = new Map();
 const workStart = new Map(); // id -> ms when the agent entered WORKING (for the live clock)
+const takenOver = new Set(); // real session_ids resumed via takeover: chat in the Session tab, hidden from the roster
 let userOrder = [];
 let sortables = [];
 let layoutRestored = false;
@@ -147,13 +148,14 @@ function renderRoster() {
   const root = $("roster");
   sortables.forEach((s) => s.destroy()); sortables = [];
   root.textContent = "";
-  if (agents.size === 0) {
+  const rosterIds = [...agents.keys()].filter((id) => !takenOver.has(id));  // taken-over sessions chat in the Session tab
+  if (rosterIds.length === 0) {
     const empty = document.createElement("div"); empty.className = "sec-empty";
     empty.textContent = "Chưa có nhân viên nào. Bấm “+ Nhân viên mới” để giao việc.";
     root.appendChild(empty); renderTotal(); return;
   }
   for (const sec of SECTIONS) {
-    const ids = [...agents.keys()].filter((id) => STATE_SECTION[agents.get(id).status] === sec.key).sort((a, b) => orderRank(a) - orderRank(b));
+    const ids = rosterIds.filter((id) => STATE_SECTION[agents.get(id).status] === sec.key).sort((a, b) => orderRank(a) - orderRank(b));
     if (ids.length === 0) continue;
     const section = document.createElement("div"); section.className = "section";
     const head = document.createElement("div"); head.className = "sec-head";
@@ -295,13 +297,13 @@ function updateChrome() { $("close-all").style.display = (mode === "agents" && o
 function updatePanel(id) {
   const panel = panelEls.get(id); if (!panel) return;
   const a = agents.get(id);
-  if (!a) { closePanel(id); return; }
-  panel.sub.textContent = a.task || "";
-  panel.resume.style.display = a.status === "paused" ? "" : "none";
+  if (!a) { if (!panel.session) closePanel(id); return; }  // session panels aren't roster agents; don't auto-close
+  if (panel.sub) panel.sub.textContent = a.task || "";
+  if (panel.resume) panel.resume.style.display = a.status === "paused" ? "" : "none";
   const pd = pending.get(id);
-  panel.perm.classList.toggle("show", !!pd && a.status === "waiting_permission");
-  panel.permText.textContent = pd ? `Nhân viên xin chạy ${pd.tool}: ${JSON.stringify(pd.input)}` : "";
-  if (document.activeElement !== panel.range) { panel.range.value = a.progress || 0; panel.progVal.textContent = (a.progress || 0) + "%"; }
+  if (panel.perm) panel.perm.classList.toggle("show", !!pd && a.status === "waiting_permission");
+  if (panel.permText) panel.permText.textContent = pd ? `Nhân viên xin chạy ${pd.tool}: ${JSON.stringify(pd.input)}` : "";
+  if (panel.range && document.activeElement !== panel.range) { panel.range.value = a.progress || 0; panel.progVal.textContent = (a.progress || 0) + "%"; }
 }
 
 function pruneGone() {
@@ -329,6 +331,7 @@ function handle(ev) {
       break;
     case "text_delta": logLine(id, ev.text); break;
     case "tool_use": logLine(id, `\n▶ chạy ${ev.name}\n`, "tool"); break;
+    case "error": logLine(id, `\n⚠️ Lỗi: ${ev.message}\n`, "tool"); updatePanel(id); renderRoster(); break;
     case "result":
       upsert({ agent_id: id, status: "waiting_input" });
       updatePanel(id); renderRoster(); refresh();
@@ -448,7 +451,8 @@ async function refresh() {
     if (!res.ok) return;
     const list = await res.json();
     const ids = new Set(list.map((a) => a.agent_id));
-    for (const id of [...agents.keys()]) if (!ids.has(id)) forget(id);
+    // taken-over sessions are intentionally absent from /agents — don't forget them
+    for (const id of [...agents.keys()]) if (!ids.has(id) && !takenOver.has(id)) forget(id);
     list.forEach(upsert);
     pruneGone(); renderRoster();
     if (!layoutRestored) { layoutRestored = true; restoreLayout(); }
@@ -594,29 +598,73 @@ async function openSessionPanel(s) {
   const sid = s.session_id;
   const existing = document.querySelector(`.session-panel[data-id="${sid}"]`);
   if (existing) { existing.scrollIntoView({ behavior: "smooth", block: "nearest" }); return; }
+  const working = s.status === "working";  // can't take over a live session: two writers would corrupt the .jsonl
   const root = document.createElement("div"); root.className = "chat-panel session-panel"; root.dataset.id = sid;
+  root.style.setProperty("--emp", statusColor(SESS_STATUS[s.status] || "paused"));
   const head = document.createElement("div"); head.className = "cp-head";
   const who = document.createElement("div"); who.className = "who"; who.textContent = s.title;
   const sub = document.createElement("div"); sub.className = "sub"; sub.textContent = s.project;
   const nameWrap = document.createElement("div"); nameWrap.append(who, sub);
   const tools = document.createElement("div"); tools.className = "cp-tools";
-  tools.append(btn("–", () => root.classList.toggle("min")), btn("✕", () => root.remove()));
+  const closeSession = async () => {
+    if (takenOver.has(sid)) { await post(`/agents/${sid}/stop`); takenOver.delete(sid); forget(sid); renderRoster(); }
+    panelEls.delete(sid); root.remove();
+  };
+  tools.append(btn("–", () => root.classList.toggle("min")), btn("✕", closeSession));
   head.append(avatarEl(sid), nameWrap, tools);
+
   const note = document.createElement("div"); note.className = "readonly-note";
-  note.textContent = "📖 Chỉ đọc — phiên Claude Code thật; không gõ/giao việc vào từ đây được.";
+  note.textContent = working
+    ? "📖 Phiên đang chạy — chờ nó dừng rồi mới nhắn tiếp được."
+    : "⚠️ Nhắn vào đây = tiếp quản phiên thật (nối tiếp lịch sử). Đừng gõ ở cửa sổ gốc nữa để khỏi phân nhánh.";
+
   const transcript = document.createElement("div"); transcript.className = "transcript"; transcript.textContent = "Đang tải…";
+  const perm = document.createElement("div"); perm.className = "perm";
+  const permText = document.createElement("span");
+  perm.append(permText, btn("Cho phép", () => answerPermission(sid, true), "primary"), btn("Từ chối", () => answerPermission(sid, false), "danger"));
+
+  // register so live events (reply, permission) for this session_id route into this panel.
+  // session:true + no `sub` -> updatePanel won't overwrite the project subtitle or auto-close this panel
+  panelEls.set(sid, { root, transcript, perm, permText, session: true });
+
+  const parts = [head, note, transcript, perm];
+  if (!working) {
+    const chat = document.createElement("form"); chat.className = "chat";
+    const input = document.createElement("input"); input.placeholder = "Tiếp quản & nhắn…"; input.autocomplete = "off";
+    const send = document.createElement("button"); send.className = "primary"; send.textContent = "Gửi";
+    chat.append(input, send);
+    chat.onsubmit = async (e) => {
+      e.preventDefault();
+      const text = input.value.trim(); if (!text) return;
+      input.value = "";
+      logLine(sid, `\n> ${text}\n`, "tool");
+      if (!takenOver.has(sid)) {  // first message resumes the real session
+        takenOver.add(sid);
+        const r = await post(`/sessions/${sid}/takeover`, { text }, [409, 404]);
+        if (!r || !r.ok) { takenOver.delete(sid); logLine(sid, `\n⚠️ Chưa tiếp quản được (phiên có thể đang chạy).\n`, "tool"); }
+      } else {
+        await post(`/agents/${sid}/message`, { text }, [409]);
+      }
+    };
+    panelEls.get(sid).input = input;
+    parts.push(chat);
+  }
+
   const [grip, corner] = resizeGrips(root, () => {});
-  root.append(head, note, transcript, grip, corner);
+  parts.push(grip, corner);
+  root.append(...parts);
   $("panels").appendChild(root);
+
   try {
     const j = await (await fetch(`/sessions/${sid}/transcript`)).json();
     transcript.textContent = "";
-    if (!j.events.length) { appendLine(transcript, { cls: "", text: "(trống)" }); return; }
-    for (const e of j.events) {
+    if (!j.events.length) appendLine(transcript, { cls: "", text: "(trống)" });
+    else for (const e of j.events) {
       if (e.role === "user") appendLine(transcript, { cls: "u", text: "\n🧑 " + e.text + "\n" });
       else if (e.role === "tool") appendLine(transcript, { cls: "tool", text: e.text + "\n" });
       else appendLine(transcript, { cls: "", text: "\n🤖 " + e.text + "\n" });
     }
+    (transcripts.get(sid) || []).forEach((l) => appendLine(transcript, l));  // re-show any live lines that arrived during load
   } catch (e) { transcript.textContent = "Lỗi tải transcript."; }
 }
 

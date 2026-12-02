@@ -43,6 +43,10 @@ class MessageBody(BaseModel):
     text: str
 
 
+class TakeoverBody(BaseModel):
+    text: str
+
+
 class PermissionBody(BaseModel):
     allow: bool
 
@@ -100,6 +104,21 @@ def create_app(manager) -> FastAPI:
         if events is None:
             raise HTTPException(404, f"session {session_id} not found")
         return {"events": events}
+
+    @app.post("/sessions/{session_id}/takeover")
+    async def takeover_session(session_id: str, body: TakeoverBody):
+        sv = session_monitor.get_session(session_id)
+        if sv is None:
+            raise HTTPException(404, f"session {session_id} not found")
+        if sv.status == "working":  # two writers on one .jsonl would corrupt history
+            raise HTTPException(409, "phiên đang chạy — chờ xong rồi mới nhắn được")
+        try:
+            await manager.takeover(session_id, body.text, sv.project)
+        except TooManyAgents as e:
+            raise HTTPException(409, str(e))
+        except AgentBusy:
+            raise HTTPException(409, "phiên đang bận, chờ tới lượt bạn")
+        return {"ok": True}
 
     @app.get("/providers")
     def list_providers():
@@ -248,10 +267,10 @@ def main() -> None:
         os.environ["ANTHROPIC_API_KEY"] = cfg.anthropic_api_key
     # else: no key -> leave env untouched so the bundled claude binary uses the subscription login
 
-    def client_factory(resume=None):
+    def client_factory(resume=None, cwd=None):
         from agent_dashboard.sdk_client import RealClient  # lazy: keeps SDK out of tests
 
-        return RealClient(resume=resume)
+        return RealClient(resume=resume, cwd=cwd)
 
     manager = AgentManager(
         client_factory, StateStore(Path("state.json")), None, CostAggregator(), max_agents=cfg.max_agents

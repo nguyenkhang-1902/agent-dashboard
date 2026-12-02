@@ -15,7 +15,8 @@ class AgentClient(Protocol):
 
 
 class FakeClient:
-    def __init__(self, scripted: list):
+    def __init__(self, scripted: list, cwd: str | None = None):
+        self.cwd = cwd  # accepted so the manager's client_factory(resume=, cwd=) signature matches
         self._turns: list[list] = [scripted]
         self._turn_index = 0
         self._queried = False

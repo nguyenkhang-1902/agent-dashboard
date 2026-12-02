@@ -60,3 +60,12 @@ def test_read_transcript_roles(tmp_path, monkeypatch):
     roles = [e["role"] for e in tr]
     assert roles == ["user", "assistant", "tool"]
     assert sm.read_transcript("nope") is None
+
+
+def test_get_session_missing_returns_none(tmp_path, monkeypatch):
+    from agent_dashboard import session_monitor
+    monkeypatch.setattr(session_monitor, "PROJECTS_DIR", tmp_path / "nope")
+    assert session_monitor.get_session("x") is None
+    (tmp_path / "proj").mkdir()
+    monkeypatch.setattr(session_monitor, "PROJECTS_DIR", tmp_path)
+    assert session_monitor.get_session("x") is None

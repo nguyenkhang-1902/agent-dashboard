@@ -3,7 +3,8 @@
 Claude Code writes every session to ~/.claude/projects/<slug>/<session-id>.jsonl
 (one JSON event per line). We read those files locally — nothing leaves the
 machine — to show the sessions the user is actually working in. We never write
-to them and cannot inject messages into a running session.
+to these files directly; to continue a finished session the dashboard resumes
+it through the SDK (see manager.takeover), which blocks while it is "working".
 """
 import json
 import time
@@ -125,6 +126,17 @@ def list_sessions(window_hours: float = 48, limit: int = 40) -> list[SessionView
                 out.append(sv)
     out.sort(key=lambda s: s.last_activity, reverse=True)
     return out[:limit]
+
+
+def get_session(session_id: str) -> "SessionView | None":
+    """Look up one real session by id (for takeover: need its cwd + live status)."""
+    if not PROJECTS_DIR.is_dir():
+        return None
+    for proj in PROJECTS_DIR.iterdir():
+        f = proj / (session_id + ".jsonl")
+        if f.is_file():
+            return _parse(f)
+    return None
 
 
 def read_transcript(session_id: str, max_events: int = 300) -> "list[dict] | None":
