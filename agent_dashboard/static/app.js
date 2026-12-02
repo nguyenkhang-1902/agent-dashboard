@@ -24,8 +24,12 @@ const STATUS_COLOR = {
   error: "var(--err)", paused: "var(--idle)",
 };
 const statusColor = (st) => STATUS_COLOR[st] || "var(--idle)";
-const PROVIDER_COLORS = { claude: "#a78bfa", gemini: "#4285f4" };
-const PROVIDER_LABEL = { claude: "Claude", gemini: "Gemini" };
+const PROVIDER_COLORS = { claude: "#a78bfa", gemini: "#4285f4", codex: "#10a37f" };
+const PROVIDER_LABEL = { claude: "Claude", gemini: "Gemini", codex: "Codex" };
+const PROVIDERS = ["claude", "gemini", "codex"];
+// each provider fills a distinct default role (role is the members-dict key; two
+// providers sharing a role would overwrite each other in members[role]=provider)
+const ROLE_FOR = { claude: "worker", gemini: "reviewer", codex: "coder" };
 const SECTIONS = [
   { key: "needs", label: "Cần bạn", color: "var(--waiting)", states: ["waiting_input", "waiting_permission"] },
   { key: "work", label: "Đang làm", color: "var(--working)", states: ["working", "starting"] },
@@ -462,31 +466,34 @@ let teamBuilt = false;
 async function buildTeamSetup() {
   if (teamBuilt) return;
   teamBuilt = true;
-  let avail = { claude: true, gemini: true };
+  let avail = { claude: true, gemini: true, codex: true };
   try { avail = await (await fetch("/providers")).json(); } catch (e) { /* offline */ }
   const mem = $("team-members"); mem.textContent = "";
   const lead = $("team-lead"); lead.textContent = "";
-  for (const prov of ["claude", "gemini"]) {
+  for (const prov of PROVIDERS) {
     const lab = document.createElement("label");
     if (!avail[prov]) lab.className = "off";
     const cb = document.createElement("input");
     cb.type = "checkbox"; cb.value = prov; cb.checked = !!avail[prov]; cb.disabled = !avail[prov];
-    cb.dataset.role = prov === "claude" ? "worker" : "reviewer";
+    cb.dataset.role = ROLE_FOR[prov] || prov;
     cb.onchange = syncLeadOptions;
     const sw = document.createElement("span"); sw.className = "swatch"; sw.style.background = PROVIDER_COLORS[prov];
     lab.appendChild(cb); lab.appendChild(sw);
     lab.appendChild(document.createTextNode(` ${PROVIDER_LABEL[prov]}${avail[prov] ? "" : " (chưa cài CLI)"}`));
     mem.appendChild(lab);
   }
+  const notReady = { ok: false, label: "chưa cài CLI" };
+  const ready = { ok: true, label: "đã cài — bấm kiểm tra" };
   renderProvStatus({
     claude: { ok: true, label: "đã cài" },
-    gemini: avail.gemini ? { ok: true, label: "đã cài — bấm kiểm tra" } : { ok: false, label: "chưa cài CLI" },
+    gemini: avail.gemini ? ready : notReady,
+    codex: avail.codex ? ready : notReady,
   });
   syncLeadOptions();
 }
 function renderProvStatus(status) {
   const box = $("team-provstatus"); box.textContent = "";
-  for (const prov of ["claude", "gemini"]) {
+  for (const prov of PROVIDERS) {
     const s = status[prov]; if (!s) continue;
     const chip = document.createElement("span"); chip.className = "chip " + (s.ok ? "ok" : "bad");
     const sw = document.createElement("span"); sw.className = "swatch"; sw.style.background = PROVIDER_COLORS[prov];

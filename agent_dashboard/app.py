@@ -63,14 +63,18 @@ class ProgressBody(BaseModel):
 
 class TeamBody(BaseModel):
     task: str
-    members: dict[str, str]  # role -> provider ("claude" | "gemini")
+    members: dict[str, str]  # role -> provider ("claude" | "gemini" | "codex")
     lead: str
     max_turns: int = 6
 
 
 def _available_providers() -> dict[str, bool]:
-    # claude runs via the bundled SDK binary (no PATH entry); gemini is a PATH CLI
-    return {"claude": True, "gemini": shutil.which("gemini") is not None}
+    # claude runs via the bundled SDK binary (no PATH entry); gemini & codex are PATH CLIs
+    return {
+        "claude": True,
+        "gemini": shutil.which("gemini") is not None,
+        "codex": shutil.which("codex") is not None,
+    }
 
 
 def create_app(manager) -> FastAPI:
@@ -148,23 +152,35 @@ def create_app(manager) -> FastAPI:
         # claude: the bundled SDK binary is always present; login is proven when an
         # agent runs, so we don't spend a session probing it here.
         result = {"claude": {"ok": True, "label": "sẵn sàng (subscription)"}}
-        if not _available_providers()["gemini"]:
-            result["gemini"] = {"ok": False, "label": "chưa cài CLI"}
-            return result
-        # gemini: one tiny live call classifies login / quota / auth
+        avail = _available_providers()
+
+        async def probe(make_driver, quota_label):
+            # one tiny live call classifies login / quota / auth for a PATH CLI
+            try:
+                await make_driver().run("Trả đúng hai chữ: OK")
+                return {"ok": True, "label": "đã đăng nhập"}
+            except Exception as e:
+                msg = str(e).lower()
+                if "quota" in msg or "usage limit" in msg:
+                    return {"ok": False, "label": quota_label}
+                if any(k in msg for k in ("login", "đăng nhập", "auth", "credential", "unauthor")):
+                    return {"ok": False, "label": "chưa đăng nhập"}
+                return {"ok": False, "label": f"lỗi: {str(e)[:60]}"}
+
+        async def classify(name, make_driver, quota_label):
+            if not avail.get(name):
+                return name, {"ok": False, "label": "chưa cài CLI"}
+            return name, await probe(make_driver, quota_label)
+
+        from agent_dashboard.drivers_codex import CodexCliDriver
         from agent_dashboard.drivers_gemini import GeminiCliDriver
 
-        try:
-            await GeminiCliDriver(timeout=30).run("Trả đúng hai chữ: OK")
-            result["gemini"] = {"ok": True, "label": "đã đăng nhập"}
-        except Exception as e:
-            msg = str(e).lower()
-            if "quota" in msg:
-                result["gemini"] = {"ok": False, "label": "hết quota ngày"}
-            elif any(k in msg for k in ("login", "auth", "credential", "unauthor")):
-                result["gemini"] = {"ok": False, "label": "chưa đăng nhập"}
-            else:
-                result["gemini"] = {"ok": False, "label": f"lỗi: {str(e)[:60]}"}
+        # gemini & codex probes are independent live subprocess calls -> run concurrently
+        done = await asyncio.gather(
+            classify("gemini", lambda: GeminiCliDriver(timeout=30), "hết quota ngày"),
+            classify("codex", lambda: CodexCliDriver(timeout=30), "hết quota / usage limit"),
+        )
+        result.update(dict(done))
         return result
 
     @app.post("/team")

@@ -1,8 +1,22 @@
-# Track A — Codex provider: nghiên cứu + scaffold
+# Track A — Codex provider: nghiên cứu, build đầy đủ, ghép Team mode
 
 Ngày: 2026-12-02 · nhánh `feat/codex-driver` (chưa push). Mục tiêu: thêm OpenAI Codex
-làm provider thứ 3 cho Team mode. Track A = **scaffold + test (fake)**; build đầy đủ +
-smoke thật để sau khi user cài + login Codex.
+làm provider thứ 3 cho Team mode. **Đã lên build đầy đủ + smoke thật** sau khi user cài +
+login Codex (`codex-cli 0.173.0`, auth = ChatGPT subscription).
+
+## Kết quả smoke thật (đã verify trên máy)
+
+- `codex exec --sandbox read-only --skip-git-repo-check "..."` → **exit 0, flag OK**.
+- **stdout = đúng final message, sạch** (vd `OK`) — xác nhận mô hình KHÔNG-envelope;
+  banner/progress/`session id`/`tokens used` đổ hết ra **stderr**. `extract_text`=strip đúng.
+- stderr dòng đầu: `Reading additional input from stdin...` → **`stdin=DEVNULL` là bắt buộc**
+  (không có sẽ treo chờ stdin). Scaffold đã có.
+- **Tiếng Việt round-trip chuẩn:** codex ghi stdout **UTF-8 hợp lệ**
+  (`ăâêô` → `c4 83 c3 a2 c3 aa c3 b4`), driver `.decode()` ra str đúng, vào team._parse OK.
+  (Lúc test thấy `�` chỉ là terminal cp1252 mangle khi `print` ra pipe — KHÔNG phải bug driver.)
+- model mặc định của máy = `gpt-6-luna` (DEFAULT_MODEL=None để Codex tự chọn).
+- **Khác gemini (vốn dính 3 bug):** codex "just worked" với scaffold — không phải sửa driver
+  từ smoke. Chỉ gỡ `--color never` (thừa + rủi ro flag) từ vòng review trước.
 
 ## (a) Đánh giá repo `codex-plugin-cc`
 
@@ -48,30 +62,34 @@ smoke thật để sau khi user cài + login Codex.
 - Exit code / text lỗi quota/auth **không có trong docs** → `clean_err` map theo keyword
   best-effort, cần **smoke thật để chỉnh lại** khi có output thật.
 
-## (c) Đã làm (scaffold)
+## (c) Đã làm (build đầy đủ + ghép Team mode)
 
-- `agent_dashboard/drivers_codex.py` — `CodexCliDriver(provider="codex")`, copy mẫu
-  `drivers_gemini.py`, áp các bẫy Windows: full-path `shutil.which`, `stdin=DEVNULL`,
-  timeout + kill + reap, `clean_err` (auth/quota/not-installed), `extract_text` = strip
-  stdout (không envelope). `DEFAULT_MODEL=None` (để Codex dùng model cấu hình — chưa verify
-  được model id từ đây).
-- `agent_dashboard/drivers.py` — thêm nhánh `provider == "codex"` vào `build_driver`.
-- `tests/test_drivers_codex.py` — 10 test bằng seam giả (monkeypatch `shutil.which`,
-  không gọi CLI thật). Full suite: **96 passed**.
+- `agent_dashboard/drivers_codex.py` — `CodexCliDriver(provider="codex")`, áp các bẫy
+  Windows: full-path `shutil.which`, `stdin=DEVNULL`, timeout + kill + reap, `clean_err`
+  (auth/quota/not-installed), `extract_text` = strip stdout (không envelope).
+  `DEFAULT_MODEL=None` (Codex tự chọn model cấu hình, trên máy = `gpt-6-luna`).
+- `agent_dashboard/drivers.py` — nhánh `provider == "codex"` trong `build_driver`.
+- `agent_dashboard/app.py` — `_available_providers()` thêm codex; `/providers/check`
+  refactor thành helper `probe` dùng chung (bỏ early-return khi gemini chưa cài), probe
+  gemini + codex **chạy song song** bằng `asyncio.gather`.
+- `agent_dashboard/static/app.js` — `PROVIDER_COLORS.codex="#10a37f"` (teal OpenAI),
+  `PROVIDER_LABEL.codex="Codex"`, hằng `PROVIDERS` + `ROLE_FOR` (codex → role **"coder"**
+  riêng, tránh collision với gemini ở members-dict), vòng lặp provider + status chip.
+- Tests: `tests/test_drivers_codex.py` (helpers + `run()` subprocess qua fake proc),
+  `tests/test_app.py` (`/providers` + `/providers/check` phân loại codex, 3-way team route
+  qua codex). **Full suite: 103 passed.**
 
-## Các bước còn lại (để sau khi user cài + login)
+## Smoke thật — đã chạy (user đã login)
 
-1. **Cài + login (user tự chạy, đừng auto):**
-   - `npm i -g @openai/codex` (hoặc `irm https://chatgpt.com/codex/install.ps1 | iex` trên Win)
-   - `codex login` → Sign in with ChatGPT (hoặc API key). Kiểm: `codex login status`.
-2. **Smoke thật:** `python -c "import asyncio; from agent_dashboard.drivers_codex import
-   CodexCliDriver; print(asyncio.run(CodexCliDriver(timeout=60).run('Trả đúng hai chữ: OK')))"`
-   → chỉnh `clean_err` theo text lỗi thật (quota/auth), xác nhận không dính ANSI/thừa dòng.
-3. **Ghép Team UI (màu riêng cho Codex):**
-   - `app.py`: `_available_providers()` thêm `"codex": shutil.which("codex") is not None`;
-     `check_providers` thêm block live-check codex (copy mẫu gemini, map label đăng
-     nhập/quota/chưa cài).
-   - `static/app.js`: `PROVIDER_COLORS` thêm `codex: "#10a37f"` (teal OpenAI);
-     `PROVIDER_LABEL` thêm `codex: "Codex"`; các vòng lặp `["claude","gemini"]`
-     (dòng ~469, ~489) thêm `"codex"`.
-4. **Test sau khi ghép:** `tests/test_app.py` cho `/providers` + `/providers/check` có codex.
+Xem mục "Kết quả smoke thật" ở đầu file: exit 0, stdout sạch, UTF-8 tiếng Việt chuẩn,
+`stdin=DEVNULL` xác nhận cần. Driver không phải sửa gì từ smoke.
+
+## Còn lại (tùy chọn, không chặn)
+
+- **Checked-by-default 3-way:** mở Team mode giờ tick sẵn cả 3 provider (run mặc định 3 bên,
+  tốn hơn). Nhất quán với pattern "tick tất cả cái có sẵn" của gemini — để nguyên; muốn mặc
+  định 2-bên thì chỉ cần `cb.checked` cho claude+gemini trong `buildTeamSetup`.
+- **app.js chưa có test tự động** (repo không có JS test harness) — đã smoke tay flow team
+  3-bên qua test Python `test_team_three_way_routes_through_codex`.
+- `clean_err` map lỗi quota/auth theo keyword best-effort; nếu Codex đổi text lỗi, chỉnh lại
+  khi gặp output thật (chưa trigger được quota trong subscription để xem text chính xác).

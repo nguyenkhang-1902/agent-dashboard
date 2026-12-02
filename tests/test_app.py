@@ -96,6 +96,76 @@ def test_providers_check_gemini_not_installed(monkeypatch):
         assert cl.get("/providers/check").json()["gemini"] == {"ok": False, "label": "chưa cài CLI"}
 
 
+def test_providers_endpoint_reports_codex():
+    with TestClient(build()) as cl:
+        assert "codex" in cl.get("/providers").json()
+
+
+def test_providers_check_classifies_codex(monkeypatch):
+    from agent_dashboard import app as app_mod
+    import agent_dashboard.drivers_codex as dc
+
+    # gemini off, codex on: proves gemini-not-installed no longer early-returns past codex
+    monkeypatch.setattr(app_mod, "_available_providers",
+                        lambda: {"claude": True, "gemini": False, "codex": True})
+
+    async def ok_run(self, prompt):
+        return "OK"
+
+    monkeypatch.setattr(dc.CodexCliDriver, "run", ok_run)
+    with TestClient(build()) as cl:
+        js = cl.get("/providers/check").json()
+        assert js["codex"] == {"ok": True, "label": "đã đăng nhập"}
+        assert js["gemini"] == {"ok": False, "label": "chưa cài CLI"}
+
+    async def quota_run(self, prompt):
+        raise RuntimeError("codex lỗi: Codex hết quota / usage limit — thử lại sau.")
+
+    monkeypatch.setattr(dc.CodexCliDriver, "run", quota_run)
+    with TestClient(build()) as cl:
+        assert cl.get("/providers/check").json()["codex"]["label"] == "hết quota / usage limit"
+
+
+def test_providers_check_codex_not_installed(monkeypatch):
+    from agent_dashboard import app as app_mod
+
+    monkeypatch.setattr(app_mod, "_available_providers",
+                        lambda: {"claude": True, "gemini": False, "codex": False})
+    with TestClient(build()) as cl:
+        assert cl.get("/providers/check").json()["codex"] == {"ok": False, "label": "chưa cài CLI"}
+
+
+def test_team_three_way_routes_through_codex(monkeypatch):
+    # 3 distinct roles (worker/reviewer/coder) must not collide in members[role]=provider
+    from agent_dashboard import app as app_mod
+    from agent_dashboard.drivers import FakeDriver
+
+    scripts = {
+        "claude": ['{"action":"message","to_role":"coder","message":"codex xem"}',
+                   '{"action":"finalize","final_response":"done"}'],
+        "gemini": ['{"action":"message","to_role":"worker","message":"ok"}'],
+        "codex": ['{"action":"message","to_role":"worker","message":"xong"}'],
+    }
+    monkeypatch.setattr(app_mod, "build_driver", lambda prov: FakeDriver(prov, scripts[prov]))
+
+    with TestClient(build()) as cl:
+        with cl.websocket_connect("/ws") as ws:
+            assert ws.receive_json()["type"] == "snapshot"
+            r = cl.post("/team", json={"task": "X",
+                        "members": {"worker": "claude", "reviewer": "gemini", "coder": "codex"},
+                        "lead": "worker", "max_turns": 6})
+            assert r.status_code == 200
+            evs = []
+            while True:
+                e = ws.receive_json()
+                evs.append(e)
+                if e["type"] == "team_done":
+                    break
+            steps = [e for e in evs if e["type"] == "team_step"]
+            assert any(s["provider"] == "codex" for s in steps)
+            assert steps[-1]["action"] == "finalize"
+
+
 def test_team_bad_lead_returns_400():
     with TestClient(build()) as cl:
         r = cl.post("/team", json={"task": "x", "members": {"worker": "claude"}, "lead": "ghost"})

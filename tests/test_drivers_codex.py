@@ -59,3 +59,56 @@ def test_build_driver_returns_codex():
     from agent_dashboard.drivers import build_driver
     d = build_driver("codex")
     assert d.provider == "codex"
+
+
+class _FakeProc:
+    def __init__(self, out=b"", err=b"", rc=0, hang=False):
+        self._out, self._err, self.returncode, self._hang, self.killed = out, err, rc, hang, False
+
+    async def communicate(self):
+        if self._hang:
+            import asyncio
+            await asyncio.sleep(10)
+        return self._out, self._err
+
+    def kill(self):
+        self.killed = True
+
+    async def wait(self):
+        return self.returncode
+
+
+def _patch_proc(monkeypatch, proc):
+    import agent_dashboard.drivers_codex as dc
+
+    async def fake_exec(*argv, **kw):
+        proc.argv = argv
+        return proc
+    monkeypatch.setattr(dc.shutil, "which", lambda n: r"C:\npm\codex.cmd")
+    monkeypatch.setattr(dc.asyncio, "create_subprocess_exec", fake_exec)
+
+
+async def test_run_returns_stripped_stdout_with_full_path(monkeypatch):
+    from agent_dashboard.drivers_codex import CodexCliDriver
+    proc = _FakeProc(out=b"  hello \n")
+    _patch_proc(monkeypatch, proc)
+    assert await CodexCliDriver().run("hi") == "hello"
+    assert proc.argv[0] == r"C:\npm\codex.cmd"
+
+
+async def test_run_nonzero_exit_raises_clean_error(monkeypatch):
+    import pytest
+    from agent_dashboard.drivers_codex import CodexCliDriver
+    _patch_proc(monkeypatch, _FakeProc(err=b"429 rate limit", rc=1))
+    with pytest.raises(RuntimeError, match="quota"):
+        await CodexCliDriver().run("hi")
+
+
+async def test_run_timeout_kills_process(monkeypatch):
+    import pytest
+    from agent_dashboard.drivers_codex import CodexCliDriver
+    proc = _FakeProc(hang=True)
+    _patch_proc(monkeypatch, proc)
+    with pytest.raises(RuntimeError, match="timeout"):
+        await CodexCliDriver(timeout=0.05).run("hi")
+    assert proc.killed
