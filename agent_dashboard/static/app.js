@@ -17,6 +17,13 @@ const STATUS_LABEL = {
   starting: "đang vào việc", working: "đang làm", waiting_input: "tới lượt bạn",
   waiting_permission: "xin phép", paused: "tạm dừng", error: "lỗi",
 };
+// card frame color follows STATUS, not the random persona color, so sections read consistently
+const STATUS_COLOR = {
+  starting: "var(--working)", working: "var(--working)",
+  waiting_input: "var(--waiting)", waiting_permission: "var(--perm)",
+  error: "var(--err)", paused: "var(--idle)",
+};
+const statusColor = (st) => STATUS_COLOR[st] || "var(--idle)";
 const PROVIDER_COLORS = { claude: "#a78bfa", gemini: "#4285f4" };
 const PROVIDER_LABEL = { claude: "Claude", gemini: "Gemini" };
 const SECTIONS = [
@@ -116,7 +123,7 @@ function card(id, a) {
   const el = document.createElement("div");
   el.className = "emp" + (openPanels.includes(id) ? " open" : "");
   el.dataset.st = a.status; el.dataset.id = id;
-  el.style.setProperty("--emp", p.color);
+  el.style.setProperty("--emp", statusColor(a.status));
   el.appendChild(avatarEl(id));
   const name = document.createElement("div"); name.className = "name"; name.textContent = p.name;
   const pill = document.createElement("span"); pill.className = "pill p-" + a.status; pill.textContent = STATUS_LABEL[a.status] || a.status;
@@ -562,7 +569,7 @@ function renderSessions() {
     for (const s of list) {
       const agst = SESS_STATUS[s.status];
       const el = document.createElement("div"); el.className = "emp"; el.dataset.st = agst;
-      const p = personaFor(s.session_id); el.style.setProperty("--emp", p.color);
+      el.style.setProperty("--emp", statusColor(agst));
       el.appendChild(avatarEl(s.session_id));
       const name = document.createElement("div"); name.className = "name"; name.textContent = s.title;
       const pill = document.createElement("span"); pill.className = "pill p-" + agst; pill.textContent = SESS_LABEL[s.status];
