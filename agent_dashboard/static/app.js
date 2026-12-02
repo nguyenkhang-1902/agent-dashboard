@@ -85,12 +85,24 @@ async function post(url, body, quietStatuses = []) {
   } catch (e) { alert("Lỗi mạng: " + e); }
 }
 
+const GEN_IMG_RE = /\/generated\/[A-Za-z0-9_.-]+\.(?:png|jpe?g|webp)/g;
 function appendLine(box, line) {
   if (!box) return;
   const span = document.createElement("span");
   if (line.cls) span.className = line.cls;
-  span.textContent = line.text;
+  span.textContent = line.text;  // textContent: XSS-safe
   box.appendChild(span);
+  // render each generated image once per box — dedup across lines so the tool-result
+  // line and the model's own echo of the same path don't yield two copies
+  const shown = new Set([...box.querySelectorAll("img.gen-img")].map((i) => i.getAttribute("src")));
+  for (const m of line.text.matchAll(GEN_IMG_RE)) {
+    if (shown.has(m[0])) continue;
+    shown.add(m[0]);
+    const img = document.createElement("img");
+    img.src = m[0]; img.className = "gen-img"; img.loading = "lazy";
+    img.onload = () => { box.scrollTop = box.scrollHeight; };  // scroll once the image has height
+    box.appendChild(img);
+  }
   box.scrollTop = box.scrollHeight;
 }
 function logLine(id, text, cls) {
@@ -420,7 +432,9 @@ function handle(ev) {
       updatePanel(id); renderRoster();
       break;
     case "text_delta": logLine(id, ev.text); break;
-    case "tool_use": logLine(id, `\n▶ chạy ${ev.name}\n`, "tool"); break;
+    case "tool_use":
+      logLine(id, ev.name === "mcp__image__generate_image" ? "\n🖼 đang vẽ ảnh…\n" : `\n▶ chạy ${ev.name}\n`, "tool");
+      break;
     case "error": logLine(id, `\n⚠️ Lỗi: ${ev.message}\n`, "tool"); updatePanel(id); renderRoster(); break;
     case "result":
       upsert({ agent_id: id, status: "waiting_input" });

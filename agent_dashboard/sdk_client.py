@@ -6,10 +6,22 @@ from claude_agent_sdk import (
     ResultMessage,
     SystemMessage,
     TextBlock,
+    ToolResultBlock,
     ToolUseBlock,
+    UserMessage,
 )
 
-from agent_dashboard.types import AssistantText, ToolUse, TurnResult
+from agent_dashboard.tools_image import image_server
+from agent_dashboard.types import AssistantText, ToolResult, ToolUse, TurnResult
+
+
+def _result_text(content) -> str:
+    # ToolResultBlock.content is str | list[{"type":"text","text":...}] | None
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(b.get("text", "") for b in content if isinstance(b, dict))
+    return ""
 
 
 class RealClient:
@@ -31,6 +43,7 @@ class RealClient:
             fork_session=self._fork_session,  # resume into a new session id instead of the parent's
             permission_mode="default",
             skills="all",  # enable the user's skills for the agent (SDK wires Skill tool + setting_sources)
+            mcp_servers={"image": image_server},  # in-process Gemini image tool; gated by the PreToolUse hook below
             # Gate tools via a PreToolUse hook: unlike can_use_tool it fires for EVERY tool
             # call regardless of the user's settings. A permissions.allow rule (e.g. Claude
             # Code "Auto mode") would otherwise auto-approve Bash and shadow can_use_tool,
@@ -64,6 +77,15 @@ class RealClient:
                         yield AssistantText(block.text)
                     elif isinstance(block, ToolUseBlock):
                         yield ToolUse(block.name, block.input)
+            elif isinstance(msg, UserMessage):  # SDK echoes tool results here
+                blocks = getattr(msg, "content", None) or []
+                if not isinstance(blocks, list):
+                    continue
+                for block in blocks:
+                    if isinstance(block, ToolResultBlock):
+                        text = _result_text(block.content)
+                        if text:
+                            yield ToolResult(text)
             elif isinstance(msg, ResultMessage):
                 self.session_id = msg.session_id
                 usage = msg.usage or {}

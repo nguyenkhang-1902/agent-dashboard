@@ -282,7 +282,10 @@ def create_app(manager) -> FastAPI:
         finally:
             hub.disconnect(ws)
 
-    if STATIC_DIR.is_dir():
+    generated_dir = Path("generated")
+    generated_dir.mkdir(exist_ok=True)
+    app.mount("/generated", StaticFiles(directory=generated_dir), name="generated")
+    if STATIC_DIR.is_dir():  # keep last: html=True catch-all swallows every unmatched path
         app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
     return app
 
