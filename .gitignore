@@ -11,3 +11,5 @@ venv/
 state.json
 agent_uploads/
 generated/
+graphify-out/
+.claude/
