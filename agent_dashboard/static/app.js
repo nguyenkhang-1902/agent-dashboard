@@ -672,11 +672,61 @@ function restoreLayout() {
   }
 }
 
+// ---------- animated ASCII background (self-pacing, pauses when off/hidden) ----------
+const BG_GLYPHS = "01·+*/\\=~^v<>".split("");
+let asciiBg = null;
+function startAsciiBg() {
+  const cv = $("bg-ascii"); if (!cv || !cv.getContext) return null;
+  const ctx = cv.getContext("2d");
+  let W = 0, H = 0, parts = [], raf = null, colors = ["#3e7d52", "#2a8ca0", "#c2742a"];
+  function readColors() {
+    const cs = getComputedStyle(document.documentElement);
+    const pick = (n, d) => cs.getPropertyValue(n).trim() || d;
+    colors = [pick("--accent", "#3e7d52"), pick("--accent2", "#2a8ca0"), pick("--working", "#c2742a")];
+  }
+  function spawn(atBottom) {
+    return { x: Math.random() * W, y: atBottom ? H + 14 : Math.random() * H,
+      vx: (Math.random() - 0.5) * 0.12, vy: -(0.08 + Math.random() * 0.22),
+      ch: BG_GLYPHS[(Math.random() * BG_GLYPHS.length) | 0], size: 11 + Math.random() * 9,
+      c: colors[(Math.random() * colors.length) | 0], amax: 0.06 + Math.random() * 0.14, tw: Math.random() * 6.28 };
+  }
+  function resize() {
+    W = cv.width = window.innerWidth; H = cv.height = window.innerHeight;
+    const n = Math.min(220, Math.round(W * H * 7e-5));  // ponytail: cap 220 glyphs, plenty sparse
+    parts = Array.from({ length: n }, () => spawn(false));
+  }
+  function frame() {
+    ctx.clearRect(0, 0, W, H);
+    for (const p of parts) {
+      p.x += p.vx; p.y += p.vy; p.tw += 0.02;
+      if (p.y < -14) Object.assign(p, spawn(true));
+      ctx.globalAlpha = p.amax * (0.55 + 0.45 * Math.sin(p.tw));
+      ctx.fillStyle = p.c; ctx.font = p.size + "px ui-monospace, monospace";
+      ctx.fillText(p.ch, p.x, p.y);
+    }
+    ctx.globalAlpha = 1; raf = requestAnimationFrame(frame);
+  }
+  const running = () => document.body.dataset.bg === "on" && document.body.dataset.anim !== "off" && !document.hidden;
+  function refresh() {
+    const prev = colors.join();
+    readColors();  // only reshuffle glyph colors when the theme palette actually changed
+    if (colors.join() !== prev) for (const p of parts) p.c = colors[(Math.random() * colors.length) | 0];
+    if (running()) { if (!raf) raf = requestAnimationFrame(frame); }
+    else if (raf) { cancelAnimationFrame(raf); raf = null; ctx.clearRect(0, 0, W, H); }
+  }
+  window.addEventListener("resize", () => { resize(); refresh(); });
+  document.addEventListener("visibilitychange", refresh);
+  resize();
+  return { refresh };
+}
+
 // ---------- display settings ----------
 function applySettings(s) {
   document.body.dataset.size = s.size || "md";
   document.body.dataset.anim = s.anim || "on";
   document.documentElement.dataset.theme = s.theme || "dark";  // :root[data-theme] drives the light palette
+  document.body.dataset.bg = s.bg || "off";
+  if (asciiBg) asciiBg.refresh();
   const tb = $("theme-btn"); if (tb) tb.textContent = (s.theme === "light") ? "☀" : "🌙";
   document.querySelectorAll("#settings .seg").forEach((seg) => {
     const key = seg.dataset.key;
@@ -684,12 +734,13 @@ function applySettings(s) {
   });
 }
 function loadSettings() {
-  let s = { size: "md", anim: "on", theme: "dark" };
+  let s = { size: "md", anim: "on", theme: "dark", bg: "off" };
   try { Object.assign(s, JSON.parse(localStorage.getItem(LS_SETTINGS) || "{}")); } catch (e) { }
   return s;
 }
 function saveSettings(s) { try { localStorage.setItem(LS_SETTINGS, JSON.stringify(s)); } catch (e) { } }
 function wireSettings() {
+  asciiBg = startAsciiBg();
   const s = loadSettings(); applySettings(s);
   $("theme-btn").onclick = () => { s.theme = s.theme === "light" ? "dark" : "light"; saveSettings(s); applySettings(s); };
   $("settings-btn").onclick = (e) => { e.stopPropagation(); $("settings").hidden = !$("settings").hidden; };
