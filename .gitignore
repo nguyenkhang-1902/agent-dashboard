@@ -9,6 +9,7 @@ venv/
 # Secrets & runtime state — KHÔNG commit
 .env
 state.json
+profiles.json
 agent_uploads/
 generated/
 graphify-out/
