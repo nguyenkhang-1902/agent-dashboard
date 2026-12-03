@@ -70,6 +70,9 @@ class CodexCliDriver(AgentDriver):
         self.timeout = timeout
 
     async def run(self, prompt: str) -> str:
+        import os
+
+        from agent_dashboard.profiles import STORE  # lazy: avoid import cycle at module load
         argv = build_argv(prompt, self.model)
         argv[0] = resolve_codex_exe()  # full path (Windows .cmd shim won't launch by bare name)
         proc = await asyncio.create_subprocess_exec(
@@ -77,6 +80,7 @@ class CodexCliDriver(AgentDriver):
             stdin=asyncio.subprocess.DEVNULL,  # codex reads stdin when no prompt; give it EOF
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            env={**os.environ, **STORE.active_env_for("codex")},  # {} on default -> current ~/.codex
         )
         try:
             out, err = await asyncio.wait_for(proc.communicate(), self.timeout)

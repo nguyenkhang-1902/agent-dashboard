@@ -8,7 +8,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSock
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from agent_dashboard import session_monitor
+from agent_dashboard import profiles, session_monitor
 from agent_dashboard.drivers import build_driver
 from agent_dashboard.manager import TooManyAgents
 from agent_dashboard.routing import route
@@ -76,6 +76,10 @@ class TeamBody(BaseModel):
 class AutoTeamBody(BaseModel):
     task: str
     max_turns: int = 6
+
+
+class ProfileBody(BaseModel):
+    name: str
 
 
 def _available_providers() -> dict[str, bool]:
@@ -278,6 +282,45 @@ def create_app(manager) -> FastAPI:
     async def set_auto(agent_id: str, body: AutoBody):
         worker_or_404(agent_id).auto_approve = body.on  # "Tự chạy": tự cho phép mọi thao tác
         return {"ok": True, "auto": body.on}
+
+    # --- multi-account profiles: switch which login NEW agents/drivers use ---
+    @app.get("/profiles")
+    def get_profiles():
+        return profiles.STORE.list()
+
+    @app.post("/profiles")
+    def create_profile(body: ProfileBody):
+        try:
+            profiles.STORE.create(body.name)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except OSError as e:  # e.g. Windows reserved name (con/nul) or permission -> not a 500
+            raise HTTPException(400, f"không tạo được thư mục profile: {e}")
+        return profiles.STORE.list()
+
+    @app.post("/profiles/{name}/activate")
+    def activate_profile(name: str):
+        try:
+            profiles.STORE.activate(name)
+        except KeyError:
+            raise HTTPException(404, f"profile không tồn tại: {name}")
+        return profiles.STORE.list()
+
+    @app.delete("/profiles/{name}")
+    def delete_profile(name: str):
+        try:
+            profiles.STORE.delete(name)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except KeyError:
+            raise HTTPException(404, f"profile không tồn tại: {name}")
+        return profiles.STORE.list()
+
+    @app.get("/profiles/{name}/login-hint")
+    def profile_login_hint(name: str):
+        if name not in profiles.STORE.names():
+            raise HTTPException(404, f"profile không tồn tại: {name}")
+        return {prov: profiles.STORE.login_hint(name, prov) for prov in profiles.PROVIDERS}
 
     @app.post("/agents/{agent_id}/stop")
     async def stop_agent(agent_id: str):

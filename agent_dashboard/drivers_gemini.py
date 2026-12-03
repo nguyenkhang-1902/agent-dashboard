@@ -77,7 +77,8 @@ class GeminiCliDriver(AgentDriver):
     async def run(self, prompt: str) -> str:
         argv = build_argv(prompt, self.model)
         argv[0] = resolve_gemini_exe()  # full path (Windows .CMD shim won't launch by bare name)
-        env = {**os.environ, "GEMINI_CLI_TRUST_WORKSPACE": "true"}
+        from agent_dashboard.profiles import STORE  # lazy: avoid import cycle at module load
+        env = {**os.environ, "GEMINI_CLI_TRUST_WORKSPACE": "true", **STORE.active_env_for("gemini")}
         proc = await asyncio.create_subprocess_exec(
             *argv,
             stdin=asyncio.subprocess.DEVNULL,  # -p also reads stdin; give it EOF or it hangs

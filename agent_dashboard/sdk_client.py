@@ -11,6 +11,7 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
+from agent_dashboard.profiles import STORE as PROFILES
 from agent_dashboard.tools_image import image_server
 from agent_dashboard.types import AssistantText, ToolResult, ToolUse, TurnResult
 
@@ -41,6 +42,7 @@ class RealClient:
             cwd=self.cwd,
             model=self._model,  # None -> SDK/CLI default
             fork_session=self._fork_session,  # resume into a new session id instead of the parent's
+            env=PROFILES.active_env_for("claude"),  # {} on default profile -> current ~/.claude login
             permission_mode="default",
             skills="all",  # enable the user's skills for the agent (SDK wires Skill tool + setting_sources)
             mcp_servers={"image": image_server},  # in-process Gemini image tool; gated by the PreToolUse hook below

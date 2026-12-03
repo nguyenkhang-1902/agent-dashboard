@@ -745,11 +745,74 @@ function wireSettings() {
   asciiBg = startAsciiBg();
   const s = loadSettings(); applySettings(s);
   $("theme-btn").onclick = () => { s.theme = s.theme === "light" ? "dark" : "light"; saveSettings(s); applySettings(s); };
-  $("settings-btn").onclick = (e) => { e.stopPropagation(); $("settings").hidden = !$("settings").hidden; };
+  $("settings-btn").onclick = (e) => { e.stopPropagation(); const opening = $("settings").hidden; $("settings").hidden = !opening; if (opening) loadProfiles(); };
   document.addEventListener("click", (e) => { if (!$("settings").hidden && !$("settings").contains(e.target) && e.target !== $("settings-btn")) $("settings").hidden = true; });
   $("settings").querySelectorAll(".seg button").forEach((b) => {
     b.onclick = () => { const key = b.parentElement.dataset.key; s[key] = b.dataset.val; try { localStorage.setItem(LS_SETTINGS, JSON.stringify(s)); } catch (e) { } applySettings(s); };
   });
+  $("prof-add-btn").onclick = addProfile;
+  $("prof-name").onkeydown = (e) => { if (e.key === "Enter") addProfile(); };
+}
+
+// ---------- multi-account profiles ----------
+const PROF_PROVIDERS = ["claude", "codex", "gemini"];
+async function loadProfiles() {
+  try { renderProfiles(await (await fetch("/profiles")).json()); } catch (e) { /* offline */ }
+}
+function renderProfiles(data) {
+  const list = $("prof-list"); if (!list) return;
+  list.textContent = "";
+  const names = ["default", ...Object.keys(data.profiles || {}).sort()];
+  for (const name of names) {
+    const active = data.active === name;
+    const st = (data.status && data.status[name]) || {};
+    const row = document.createElement("div");
+    row.className = "prof-row" + (active ? " on" : "");
+    const nm = document.createElement("span"); nm.className = "pname";
+    nm.textContent = name + (active ? " ✓" : "");
+    row.appendChild(nm);
+    const dots = document.createElement("span"); dots.className = "prof-dots";
+    for (const p of PROF_PROVIDERS) {
+      const d = document.createElement("span");
+      d.className = "prof-dot" + (st[p] ? " ok" : "");
+      d.title = `${p}: ${st[p] ? "đã đăng nhập" : "chưa đăng nhập"}`;
+      dots.appendChild(d);
+    }
+    row.appendChild(dots);
+    const hintBtn = document.createElement("button"); hintBtn.className = "pbtn"; hintBtn.textContent = "Cách đăng nhập";
+    hintBtn.onclick = (e) => { e.stopPropagation(); showLoginHint(name); };
+    row.appendChild(hintBtn);
+    if (name !== "default" && !active) {
+      const del = document.createElement("button"); del.className = "pbtn"; del.textContent = "Xóa";
+      del.onclick = async (e) => {
+        e.stopPropagation();
+        if (!confirm(`Xóa profile "${name}"? (thư mục đăng nhập vẫn giữ lại)`)) return;
+        const r = await fetch(`/profiles/${name}`, { method: "DELETE" });
+        if (r.ok) renderProfiles(await r.json()); else alert("Lỗi: " + (await r.text()));
+      };
+      row.appendChild(del);
+    }
+    if (!active) row.onclick = async () => { const r = await post(`/profiles/${name}/activate`); if (r && r.ok) renderProfiles(await r.json()); };
+    list.appendChild(row);
+  }
+}
+async function showLoginHint(name) {
+  const box = $("prof-hint"); if (!box) return;
+  try {
+    const h = await (await fetch(`/profiles/${name}/login-hint`)).json();
+    box.textContent = `Anh tự chạy trong PowerShell để đăng nhập "${name}" (em không nhập hộ):\n`
+      + PROF_PROVIDERS.map((p) => `# ${p}\n${h[p]}`).join("\n");
+    box.hidden = false;
+  } catch (e) { box.textContent = "Không lấy được hướng dẫn."; box.hidden = false; }
+}
+async function addProfile() {
+  const name = $("prof-name").value.trim();
+  if (!name) return;
+  const r = await post("/profiles", { name }, [400]);
+  if (!r) return;
+  if (r.status === 400) { alert("Tên không hợp lệ (chỉ a-z 0-9 - _) hoặc đã tồn tại."); return; }
+  $("prof-name").value = "";
+  renderProfiles(await r.json());
 }
 
 // ---------- new-agent modal ----------
