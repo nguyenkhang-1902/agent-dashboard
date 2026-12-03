@@ -14,6 +14,12 @@ def test_bulk_routes_researcher_to_gemini():
     assert r["members"]["researcher"] == "gemini"
 
 
+def test_matches_without_diacritics():
+    # gõ telex không dấu vẫn trúng keyword có dấu
+    assert route("tim va tong hop du lieu", ALL)["members"].get("researcher") == "gemini"
+    assert route("TÌM DỮ LIỆU", ALL)["members"].get("researcher") == "gemini"
+
+
 def test_code_routes_coder_to_codex():
     r = route("viết code và refactor module này", ALL)
     assert r["members"]["coder"] == "codex"

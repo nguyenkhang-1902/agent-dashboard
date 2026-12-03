@@ -58,6 +58,14 @@ async def test_connect_failure_sets_error():
     assert any(e["type"] == "error" for e in events)
 
 
+async def test_auto_approve_bypasses_permission_for_unsafe_tool():
+    async def emit(ev): ...
+    w = AgentWorker("a1", "do X", FakeClient([]), emit, CostStub())
+    assert await w._on_permission("Read", {}) is True  # safe tool allowed even without auto
+    w.auto_approve = True
+    assert await w._on_permission("Bash", {"cmd": "rm"}) is True  # unsafe tool auto-allowed when on
+
+
 async def test_send_while_busy_raises_agent_busy():
     import pytest
     from agent_dashboard.worker import AgentBusy

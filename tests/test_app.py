@@ -231,6 +231,13 @@ def test_team_auto_routes_task_to_members(monkeypatch):
             assert evs[-1]["reason"] == "finalized"
 
 
+def test_set_auto_toggles_worker_flag():
+    with TestClient(build()) as cl:
+        aid = cl.post("/agents", json={"task": "x"}).json()["agent_id"]
+        assert cl.post(f"/agents/{aid}/auto", json={"on": True}).json() == {"ok": True, "auto": True}
+        assert cl.post(f"/agents/nope/auto", json={"on": True}).status_code == 404
+
+
 def test_message_to_busy_agent_returns_409():
     from agent_dashboard.types import AgentStatus
     mgr=AgentManager(lambda resume=None, cwd=None, model=None, fork_session=False: FakeClient([]), MemStore(), None, CostAggregator())

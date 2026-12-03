@@ -62,6 +62,10 @@ class ProgressBody(BaseModel):
     progress: int
 
 
+class AutoBody(BaseModel):
+    on: bool
+
+
 class TeamBody(BaseModel):
     task: str
     members: dict[str, str]  # role -> provider ("claude" | "gemini" | "codex")
@@ -269,6 +273,11 @@ def create_app(manager) -> FastAPI:
         except KeyError:
             raise HTTPException(404, f"unknown agent {agent_id}")
         return {"ok": True}
+
+    @app.post("/agents/{agent_id}/auto")
+    async def set_auto(agent_id: str, body: AutoBody):
+        worker_or_404(agent_id).auto_approve = body.on  # "Tự chạy": tự cho phép mọi thao tác
+        return {"ok": True, "auto": body.on}
 
     @app.post("/agents/{agent_id}/stop")
     async def stop_agent(agent_id: str):

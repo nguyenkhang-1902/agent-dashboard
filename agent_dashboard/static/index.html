@@ -102,7 +102,9 @@
     transition: transform .26s cubic-bezier(.22,1,.36,1), box-shadow .26s ease, border-color .2s ease; }
   .emp:hover { transform: translateY(-4px) scale(1.015); box-shadow: 0 12px 26px -16px var(--emp), 0 0 0 1px color-mix(in srgb, var(--emp) 50%, transparent); }
   .emp.open { border-color: var(--emp); box-shadow: 0 8px 22px -14px var(--emp), 0 0 0 1px var(--emp); }
-  .emp.dragging { opacity: .5; }
+  .emp.dragging { opacity: .35; }  /* the gap placeholder */
+  .emp.chosen { transform: scale(1.05) rotate(-1.2deg); box-shadow: 0 18px 40px -16px var(--emp), 0 0 0 1px color-mix(in srgb, var(--emp) 60%, transparent); cursor: grabbing; z-index: 5; }
+  body[data-anim="off"] .emp.chosen { transform: none; }
 
   .ava { width: 74px; height: 74px; border-radius: 50%; margin: 0 auto 9px; display: grid; place-items: center; font-size: 40px; line-height: 1;
     border: 3px solid var(--idle); background: radial-gradient(circle at 50% 35%, var(--emp-bg, #2a2f52), rgba(10,12,28,.9));
@@ -184,6 +186,21 @@
   .transcript { flex: 1; min-height: 140px; overflow-y: auto; background: var(--panel2); color: #d7deea; padding: 13px; border-radius: 10px; border: 1px solid rgba(124,109,237,.15); font-family: ui-monospace, "Cascadia Code", monospace; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
   .transcript .tool { color: #fbbf24; }
   .transcript .gen-img { display: block; max-width: 100%; max-height: 420px; margin: 8px 0; border-radius: 8px; border: 1px solid rgba(124,109,237,.3); }
+  /* rendered markdown for agent replies (readable, not raw) */
+  .transcript .md { white-space: normal; font-family: "Inter", system-ui, sans-serif; line-height: 1.5; margin: 4px 0 10px; color: #e3e7f5; }
+  .transcript .md:last-child { margin-bottom: 0; }
+  .transcript .md strong.mdh { display: block; margin: 10px 0 4px; color: #c4b5fd; font-size: 14px; font-weight: 700; }
+  .transcript .md ul { margin: 5px 0 9px; padding-left: 20px; }
+  .transcript .md li { margin: 3px 0; }
+  .transcript .md code { background: rgba(124,109,237,.2); padding: 1px 5px; border-radius: 4px; font-family: ui-monospace, "Cascadia Code", monospace; font-size: 12px; }
+  .transcript .md pre { background: rgba(8,10,24,.85); padding: 11px 13px; border-radius: 8px; overflow-x: auto; margin: 7px 0; border: 1px solid rgba(124,109,237,.22); }
+  .transcript .md pre code { background: none; padding: 0; font-size: 12.5px; line-height: 1.45; }
+  .transcript .md a { color: #93c5fd; text-decoration: underline; }
+  .transcript .md .gen-img { margin: 8px 0; }
+  .team-go-row { display: flex; gap: 10px; flex-wrap: wrap; }
+  #team-auto { background: linear-gradient(90deg, #0ea5e9, #6366f1); }
+  /* "Tự chạy" (auto-approve) toggle in a chat panel */
+  .cp-actions .autobtn.on { background: linear-gradient(90deg, #16a34a, #15803d); color: #fff; border: none; }
   .perm { display: none; gap: 8px; align-items: center; background: linear-gradient(90deg, rgba(120,80,10,.5), rgba(60,40,8,.4)); color: #fde68a; padding: 10px; border-radius: 10px; font-size: 13px; border: 1px solid rgba(250,204,21,.35); }
   .perm.show { display: flex; }
   .chat { display: flex; gap: 8px; }
@@ -234,7 +251,10 @@
         <label>Số lượt tối đa: <input id="team-maxturns" type="number" min="1" max="12" value="6" style="width:60px"></label>
       </div>
       <textarea id="team-task" rows="3" placeholder="Mô tả việc cho cả nhóm cùng làm…"></textarea>
-      <button id="team-go" class="primary">👥 Giao cho nhóm</button>
+      <div class="team-go-row">
+        <button id="team-auto" class="primary" title="Tự chọn đội theo nội dung việc (bulk→Gemini, code→Codex, lead→Claude)">⚡ Tự chọn đội (Auto)</button>
+        <button id="team-go">👥 Giao thủ công</button>
+      </div>
       <div id="team-status" class="team-status"></div>
     </div>
     <div id="team-convo" class="team-convo"></div>
@@ -266,6 +286,6 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.6/Sortable.min.js"></script>
-<script src="app.js?v=20"></script>
+<script src="app.js?v=21"></script>
 </body>
 </html>

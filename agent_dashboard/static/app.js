@@ -50,6 +50,8 @@ const workStart = new Map(); // id -> ms when the agent entered WORKING (for the
 const takenOver = new Set(); // real session_ids resumed via takeover: chat in the Session tab, hidden from the roster
 let userOrder = [];
 let sortables = [];
+let sessSortables = [];
+let sessOrder = [];  // session_id order so the 5s poll doesn't undo a drag
 let layoutRestored = false;
 
 const $ = (id) => document.getElementById(id);
@@ -86,16 +88,11 @@ async function post(url, body, quietStatuses = []) {
 }
 
 const GEN_IMG_RE = /\/generated\/[A-Za-z0-9_.-]+\.(?:png|jpe?g|webp)/g;
-function appendLine(box, line) {
-  if (!box) return;
-  const span = document.createElement("span");
-  if (line.cls) span.className = line.cls;
-  span.textContent = line.text;  // textContent: XSS-safe
-  box.appendChild(span);
+function extractImages(box, text) {
   // render each generated image once per box — dedup across lines so the tool-result
   // line and the model's own echo of the same path don't yield two copies
   const shown = new Set([...box.querySelectorAll("img.gen-img")].map((i) => i.getAttribute("src")));
-  for (const m of line.text.matchAll(GEN_IMG_RE)) {
+  for (const m of text.matchAll(GEN_IMG_RE)) {
     if (shown.has(m[0])) continue;
     shown.add(m[0]);
     const img = document.createElement("img");
@@ -103,9 +100,64 @@ function appendLine(box, line) {
     img.onload = () => { box.scrollTop = box.scrollHeight; };  // scroll once the image has height
     box.appendChild(img);
   }
+}
+
+// --- minimal, XSS-safe markdown (escape first, then a small subset) ---
+// ponytail: not full CommonMark — headings/bold/italic/code/lists/links only; good enough for chat
+function escapeHtml(s) { return s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])); }
+function renderMarkdown(src) {
+  let s = escapeHtml(src);
+  const code = [];
+  s = s.replace(/```[a-zA-Z0-9]*\n?([\s\S]*?)```/g, (m, c) => { code.push(c.replace(/\n$/, "")); return `\u0000CB${code.length - 1}\u0000`; });
+  s = s.replace(/`([^`\n]+)`/g, "<code>$1</code>");
+  s = s.replace(/^#{1,6}\s+(.+)$/gm, '<strong class="mdh">$1</strong>');
+  s = s.replace(/^(?:[-•]\s+.+(?:\n|$))+/gm, (block) =>
+    "<ul>" + block.replace(/\n$/, "").split("\n").map((l) => `<li>${l.replace(/^[-•]\s+/, "")}</li>`).join("") + "</ul>");
+  s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  s = s.replace(/\n{2,}/g, "<br><br>").replace(/\n/g, "<br>");
+  return s.replace(/\u0000CB(\d+)\u0000/g, (m, i) => `<pre><code>${code[+i]}</code></pre>`);
+}
+function appendMd(box, text) {
+  const d = document.createElement("div"); d.className = "md";
+  d.innerHTML = renderMarkdown(text); extractImages(d, text);
+  box.appendChild(d); box.scrollTop = box.scrollHeight; return d;
+}
+function appendLine(box, line) {
+  if (!box) return;
+  if (line.cls === "md") { appendMd(box, line.text); return; }  // assistant reply -> rendered markdown
+  const span = document.createElement("span");
+  if (line.cls) span.className = line.cls;
+  span.textContent = line.text;  // textContent: XSS-safe
+  box.appendChild(span);
+  extractImages(box, line.text);
   box.scrollTop = box.scrollHeight;
 }
+
+// streaming assistant reply: deltas accumulate into ONE growing markdown block, re-rendered live
+const liveMd = new Map(); // id -> { el } currently-open block in the panel
+function streamAssistant(id, text) {
+  if (!transcripts.has(id)) transcripts.set(id, []);
+  const arr = transcripts.get(id); const last = arr[arr.length - 1];
+  if (last && last.cls === "md" && last.open) last.text += text;
+  else arr.push({ cls: "md", text, open: true });
+  const full = arr[arr.length - 1].text;
+  const panel = panelEls.get(id);
+  if (panel && panel.transcript) {
+    let cur = liveMd.get(id);
+    if (!cur || cur.el.parentNode !== panel.transcript) cur = { el: appendMd(panel.transcript, "") }, liveMd.set(id, cur);
+    cur.el.innerHTML = renderMarkdown(full); extractImages(cur.el, full);  // re-render whole block (O(n²) but messages are short)
+    panel.transcript.scrollTop = panel.transcript.scrollHeight;
+  }
+}
+function closeAssistant(id) {  // a non-assistant line (tool/user/result) ends the open reply block
+  const arr = transcripts.get(id);
+  if (arr) { const last = arr[arr.length - 1]; if (last && last.cls === "md") last.open = false; }
+  liveMd.delete(id);
+}
 function logLine(id, text, cls) {
+  if (cls && cls !== "md") closeAssistant(id);  // tagged line (tool/user) closes the assistant block
   if (!transcripts.has(id)) transcripts.set(id, []);
   transcripts.get(id).push({ cls: cls || "", text });
   const panel = panelEls.get(id);
@@ -119,7 +171,7 @@ function upsert(a) {
   if (merged.status === "working") { if (!workStart.has(a.agent_id)) workStart.set(a.agent_id, Date.now()); }
   else workStart.delete(a.agent_id);
 }
-function forget(id) { agents.delete(id); transcripts.delete(id); pending.delete(id); workStart.delete(id); }
+function forget(id) { agents.delete(id); transcripts.delete(id); pending.delete(id); workStart.delete(id); autoAgents.delete(id); liveMd.delete(id); }
 
 function renderTotal() {
   let tok = 0, turns = 0, work = 0, psum = 0;
@@ -257,7 +309,7 @@ function renderRoster() {
     const cards = document.createElement("div"); cards.className = "sec-cards";
     ids.forEach((id) => cards.appendChild(card(id, agents.get(id))));
     section.append(head, cards); root.appendChild(section);
-    if (window.Sortable) sortables.push(new Sortable(cards, { animation: 150, draggable: ".emp", ghostClass: "dragging", group: "sec-" + sec.key, onEnd: saveOrder }));
+    if (window.Sortable) sortables.push(new Sortable(cards, { animation: 200, easing: "cubic-bezier(.22,1,.36,1)", draggable: ".emp", ghostClass: "dragging", chosenClass: "chosen", group: "sec-" + sec.key, onEnd: saveOrder }));
   }
   renderTotal();
   requestAnimationFrame(redrawThreads);
@@ -267,6 +319,16 @@ function saveOrder() { userOrder = [...document.querySelectorAll(".emp")].map((e
 async function answerPermission(id, allow) {
   const r = await post(`/agents/${id}/permission`, { allow });
   if (r && r.ok) { pending.delete(id); updatePanel(id); renderRoster(); }
+}
+
+const autoAgents = new Set();  // agents in "Tự chạy" (auto-approve) mode
+async function toggleAuto(id, b) {
+  const on = !autoAgents.has(id);
+  const r = await post(`/agents/${id}/auto`, { on }, [404]);
+  if (!r || !r.ok) return;
+  on ? autoAgents.add(id) : autoAgents.delete(id);
+  b.classList.toggle("on", on);
+  b.textContent = on ? "🤖 Tự chạy: Bật" : "🤖 Tự chạy: Tắt";
 }
 
 async function forkAgent(id) {
@@ -313,7 +375,13 @@ function buildPanel(id) {
   head.append(avatarEl(id), nameWrap, tools);
 
   const transcript = document.createElement("div"); transcript.className = "transcript";
-  (transcripts.get(id) || []).forEach((l) => appendLine(transcript, l));
+  const tlines = transcripts.get(id) || [];
+  tlines.forEach((l) => appendLine(transcript, l));
+  const lastLine = tlines[tlines.length - 1];
+  if (lastLine && lastLine.cls === "md" && lastLine.open) {  // reopening mid-stream: keep writing into the last block
+    const mds = transcript.querySelectorAll(".md");
+    if (mds.length) liveMd.set(id, { el: mds[mds.length - 1] });
+  }
 
   const perm = document.createElement("div"); perm.className = "perm";
   const permText = document.createElement("span");
@@ -363,7 +431,10 @@ function buildPanel(id) {
 
   const actions = document.createElement("div"); actions.className = "cp-actions";
   const resume = btn("Tiếp tục", () => post(`/agents/${id}/resume`)); resume.style.display = "none";
-  actions.append(btn("Dừng", async () => { const r = await post(`/agents/${id}/stop`); if (r && r.ok) { forget(id); closePanel(id); renderRoster(); } }, "danger"), resume);
+  const on0 = autoAgents.has(id);
+  const autoBtn = btn(on0 ? "🤖 Tự chạy: Bật" : "🤖 Tự chạy: Tắt", () => toggleAuto(id, autoBtn), "autobtn");
+  autoBtn.classList.toggle("on", on0); autoBtn.title = "Tự cho phép mọi thao tác — không hỏi nữa (dùng cho dự án không nhạy cảm)";
+  actions.append(btn("Dừng", async () => { const r = await post(`/agents/${id}/stop`); if (r && r.ok) { forget(id); closePanel(id); renderRoster(); } }, "danger"), autoBtn, resume);
 
   const [grip, corner] = resizeGrips(root);
   root.append(head, transcript, perm, chat, prog, actions, grip, corner);
@@ -431,16 +502,18 @@ function handle(ev) {
       upsert(ev.progress != null ? { agent_id: id, status: ev.status, progress: ev.progress } : { agent_id: id, status: ev.status });
       updatePanel(id); renderRoster();
       break;
-    case "text_delta": logLine(id, ev.text); break;
+    case "text_delta": streamAssistant(id, ev.text); break;
     case "tool_use":
       logLine(id, ev.name === "mcp__image__generate_image" ? "\n🖼 đang vẽ ảnh…\n" : `\n▶ chạy ${ev.name}\n`, "tool");
       break;
     case "error": logLine(id, `\n⚠️ Lỗi: ${ev.message}\n`, "tool"); updatePanel(id); renderRoster(); break;
     case "result":
+      closeAssistant(id);
       upsert({ agent_id: id, status: "waiting_input" });
       updatePanel(id); renderRoster(); refresh();
       break;
     case "permission_request":
+      closeAssistant(id);
       pending.set(id, { tool: ev.tool, input: ev.input });
       upsert({ agent_id: id, status: "waiting_permission" });
       updatePanel(id); renderRoster();
@@ -451,7 +524,7 @@ function handle(ev) {
         ev.reason === "finalized" ? `✓ Nhóm xong sau ${ev.turns} lượt.`
         : ev.reason === "error" ? `Lỗi nhóm: ${ev.error || "không rõ"}`
         : `Dừng: hết ${ev.turns} lượt (chưa chốt).`;
-      $("team-go").disabled = false;
+      teamBusy(false);
       break;
   }
 }
@@ -535,6 +608,16 @@ function checkedMembers() {
   return [...document.querySelectorAll("#team-members input:checked")]
     .map((cb) => ({ role: cb.dataset.role, provider: cb.value }));
 }
+function teamBusy(on) { $("team-go").disabled = on; $("team-auto").disabled = on; }
+function teamMaxTurns() { return Math.max(1, Math.min(12, parseInt($("team-maxturns").value, 10) || 6)); }
+async function runTeam(url, body, startMsg) {
+  $("team-convo").textContent = ""; teamBusy(true);
+  $("team-status").textContent = startMsg;
+  try {
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!r.ok) { $("team-status").textContent = "Lỗi: " + (await r.text()); teamBusy(false); }
+  } catch (e) { $("team-status").textContent = "Không gọi được server."; teamBusy(false); }
+}
 async function submitTeam() {
   const chosen = checkedMembers();
   const task = $("team-task").value.trim();
@@ -542,14 +625,12 @@ async function submitTeam() {
   if (chosen.length < 1) { $("team-status").textContent = "Chọn ít nhất 1 thành viên."; return; }
   const members = {}; chosen.forEach((m) => (members[m.role] = m.provider));
   const lead = $("team-lead").value || chosen[0].role;
-  const max_turns = Math.max(1, Math.min(12, parseInt($("team-maxturns").value, 10) || 6));
-  $("team-convo").textContent = ""; $("team-go").disabled = true;
-  $("team-status").textContent = "Nhóm đang trao đổi…";
-  try {
-    const r = await fetch("/team", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ task, members, lead, max_turns }) });
-    if (!r.ok) { $("team-status").textContent = "Lỗi: " + (await r.text()); $("team-go").disabled = false; }
-  } catch (e) { $("team-status").textContent = "Không gọi được server."; $("team-go").disabled = false; }
+  await runTeam("/team", { task, members, lead, max_turns: teamMaxTurns() }, "Nhóm đang trao đổi…");
+}
+async function submitTeamAuto() {
+  const task = $("team-task").value.trim();
+  if (!task) { $("team-status").textContent = "Nhập việc trước đã."; return; }
+  await runTeam("/team/auto", { task, max_turns: teamMaxTurns() }, "Đang tự chọn đội & giao việc…");
 }
 
 async function refresh() {
@@ -665,8 +746,12 @@ function agoText(sec) {
   return h < 24 ? h + " giờ trước" : Math.floor(h / 24) + " ngày trước";
 }
 
+function sessRank(id) { const i = sessOrder.indexOf(id); return i === -1 ? 1e9 : i; }
+function saveSessOrder() { sessOrder = [...$("sessions").querySelectorAll(".emp")].map((el) => el.dataset.id); }
+
 function renderSessions() {
   const root = $("sessions");
+  sessSortables.forEach((s) => s.destroy()); sessSortables = [];
   root.textContent = "";
   if (!sessions.length) {
     const e = document.createElement("div"); e.className = "sec-empty";
@@ -674,7 +759,8 @@ function renderSessions() {
     root.appendChild(e); return;
   }
   for (const sec of SECTIONS) {
-    const list = sessions.filter((s) => STATE_SECTION[SESS_STATUS[s.status]] === sec.key);
+    const list = sessions.filter((s) => STATE_SECTION[SESS_STATUS[s.status]] === sec.key)
+      .sort((a, b) => sessRank(a.session_id) - sessRank(b.session_id));
     if (!list.length) continue;
     const section = document.createElement("div"); section.className = "section";
     const head = document.createElement("div"); head.className = "sec-head";
@@ -682,7 +768,7 @@ function renderSessions() {
     const cards = document.createElement("div"); cards.className = "sec-cards";
     for (const s of list) {
       const agst = SESS_STATUS[s.status];
-      const el = document.createElement("div"); el.className = "emp"; el.dataset.st = agst;
+      const el = document.createElement("div"); el.className = "emp"; el.dataset.st = agst; el.dataset.id = s.session_id;
       el.style.setProperty("--emp", statusColor(agst));
       el.appendChild(avatarEl(s.session_id));
       const name = document.createElement("div"); name.className = "name"; name.textContent = s.title;
@@ -694,6 +780,7 @@ function renderSessions() {
       cards.appendChild(el);
     }
     section.append(head, cards); root.appendChild(section);
+    if (window.Sortable) sessSortables.push(new Sortable(cards, { animation: 200, easing: "cubic-bezier(.22,1,.36,1)", draggable: ".emp", ghostClass: "dragging", chosenClass: "chosen", group: "sess-" + sec.key, onEnd: saveSessOrder }));
   }
 }
 
@@ -772,7 +859,7 @@ async function openSessionPanel(s) {
     else for (const e of j.events) {
       if (e.role === "user") appendLine(transcript, { cls: "u", text: "\n🧑 " + e.text + "\n" });
       else if (e.role === "tool") appendLine(transcript, { cls: "tool", text: e.text + "\n" });
-      else appendLine(transcript, { cls: "", text: "\n🤖 " + e.text + "\n" });
+      else { appendLine(transcript, { cls: "", text: "\n🤖 " }); appendMd(transcript, e.text); }  // assistant -> markdown
     }
     (transcripts.get(sid) || []).forEach((l) => appendLine(transcript, l));  // re-show any live lines that arrived during load
   } catch (e) { transcript.textContent = "Lỗi tải transcript."; }
@@ -801,6 +888,7 @@ $("tab-agents").onclick = () => switchTab("agents");
 $("tab-sessions").onclick = () => switchTab("sessions");
 $("tab-team").onclick = () => switchTab("team");
 $("team-go").onclick = submitTeam;
+$("team-auto").onclick = submitTeamAuto;
 $("team-check").onclick = checkProviders;
 
 wireSettings();

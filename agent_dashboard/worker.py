@@ -33,6 +33,7 @@ class AgentWorker:
         self._work_t0: float | None = None
         self._perm_future: asyncio.Future | None = None
         self._perm_lock = asyncio.Lock()
+        self.auto_approve = False  # "Tự chạy": bỏ qua mọi lời xin phép, không ngắt người dùng
         self.client.permission_handler = self._on_permission
 
     async def _set_status(self, status: AgentStatus) -> None:
@@ -51,7 +52,7 @@ class AgentWorker:
         await self.emit(make_event("error", self.agent_id, message=self.error))
 
     async def _on_permission(self, tool: str, input: dict) -> bool:
-        if tool in SAFE_TOOLS:
+        if self.auto_approve or tool in SAFE_TOOLS:
             return True
         async with self._perm_lock:  # queue concurrent requests: one prompt at a time
             fut = self._perm_future = asyncio.get_running_loop().create_future()
