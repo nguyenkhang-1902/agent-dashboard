@@ -222,6 +222,65 @@
   #modal .modal-opts label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); flex: 1; min-width: 130px; }
   #modal .modal-opts select, #modal .modal-opts input { padding: 7px 9px; font: inherit; font-size: 13px; background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 8px; }
   #modal .row { display: flex; justify-content: flex-end; gap: 8px; }
+
+  /* ===== Light theme — biome palette (forest/earth/water) ===== */
+  :root[data-theme="light"] {
+    --panel: rgba(255,255,255,.72); --panel2: rgba(255,255,255,.92); --line: rgba(62,125,82,.2);
+    --text: #1b2e22; --muted: #5c7064; --accent: #3e7d52; --accent2: #2a8ca0;
+    --working: #c2742a; --waiting: #3e7d52; --perm: #b08400; --idle: #90998f; --err: #cf4b4b;
+  }
+  :root[data-theme="light"] body { color: var(--text);
+    background: linear-gradient(180deg,#eaf3ec 0%,#eef2e8 22%,#f7f0e6 46%,#f4eee6 62%,#eaf2f4 80%,#e4f1f5 100%); }
+  :root[data-theme="light"] body::before { animation: none;
+    background:
+      radial-gradient(60vw 40vw at 15% -5%, rgba(62,125,82,.12), transparent 60%),
+      radial-gradient(50vw 40vw at 100% 0%, rgba(42,140,160,.1), transparent 55%),
+      radial-gradient(55vw 45vw at 50% 110%, rgba(176,106,44,.08), transparent 55%); }
+  :root[data-theme="light"] header { background: rgba(255,255,255,.82); border-bottom-color: rgba(0,0,0,.08); box-shadow: 0 2px 16px rgba(60,90,70,.1); }
+  :root[data-theme="light"] header h1 { background: linear-gradient(90deg,#3e7d52,#2a8ca0 60%,#b06a2c); -webkit-background-clip: text; background-clip: text; filter: none; }
+  :root[data-theme="light"] button { background: rgba(0,0,0,.04); border-color: rgba(0,0,0,.12); color: var(--text); }
+  :root[data-theme="light"] button:hover { border-color: var(--accent); box-shadow: 0 3px 12px -6px var(--accent); }
+  :root[data-theme="light"] button.primary { background: linear-gradient(90deg,#3e7d52,#2a8ca0); color: #fff; }
+  :root[data-theme="light"] .tab { color: var(--muted); }
+  :root[data-theme="light"] .tab.on { background: var(--accent); color: #fff; }
+  :root[data-theme="light"] #tokens { color: #3b4a40; }
+  :root[data-theme="light"] #tokens b { color: var(--accent2); text-shadow: none; }
+  :root[data-theme="light"] .stats b { color: #2c3a30; }
+  :root[data-theme="light"] .ava { background: radial-gradient(circle at 50% 35%, var(--emp-bg,#eef2e8), rgba(255,255,255,.92)); }
+  :root[data-theme="light"] .emp { background: rgba(255,255,255,.8); border-color: rgba(0,0,0,.08); box-shadow: 0 2px 12px rgba(60,90,70,.08); }
+  :root[data-theme="light"] .emp[data-st="paused"] .ava { filter: grayscale(.5) opacity(.8); }
+  :root[data-theme="light"] .emp .ring::after { background: #f3f6f1; }
+  :root[data-theme="light"] .emp .task { color: var(--muted); }
+  :root[data-theme="light"] .emp .tok { color: #8a948c; }
+  :root[data-theme="light"] .p-paused { color: #2a332c; }
+  :root[data-theme="light"] .chat-panel { background: rgba(255,255,255,.9); border-color: rgba(0,0,0,.08); box-shadow: 0 6px 22px -10px rgba(60,80,70,.25); }
+  :root[data-theme="light"] .cp-head .sub, :root[data-theme="light"] .sec-head { color: var(--muted); }
+  :root[data-theme="light"] .sec-head .count { background: rgba(62,125,82,.14); color: #3e5a46; }
+  :root[data-theme="light"] .transcript { background: #f6f8f4; color: #28352c; border-color: rgba(62,125,82,.15); }
+  :root[data-theme="light"] .transcript .tool { color: #b45309; }
+  :root[data-theme="light"] .transcript .u { color: #1f6f88; }
+  :root[data-theme="light"] .transcript .md { color: #28352c; }
+  :root[data-theme="light"] .transcript .md strong.mdh { color: #3e7d52; }
+  :root[data-theme="light"] .transcript .md code { background: rgba(0,0,0,.06); }
+  :root[data-theme="light"] .transcript .md pre { background: #eef1ec; border-color: rgba(0,0,0,.08); }
+  :root[data-theme="light"] .transcript .md a { color: #1f7488; }
+  :root[data-theme="light"] .tbubble { background: rgba(255,255,255,.82); }
+  :root[data-theme="light"] .tbubble .tmsg { color: var(--text); }
+  :root[data-theme="light"] .tbubble.final { background: rgba(62,125,82,.12); }
+  :root[data-theme="light"] .chat input,
+  :root[data-theme="light"] #team-setup textarea,
+  :root[data-theme="light"] #modal textarea,
+  :root[data-theme="light"] .team-row select, :root[data-theme="light"] .team-row input, :root[data-theme="light"] #team-maxturns,
+  :root[data-theme="light"] #modal .modal-opts select, :root[data-theme="light"] #modal .modal-opts input { background: #fff; color: var(--text); border-color: rgba(0,0,0,.14); }
+  :root[data-theme="light"] .settings-pop, :root[data-theme="light"] #modal .box { background: rgba(255,255,255,.98); border-color: rgba(0,0,0,.1); box-shadow: 0 16px 50px rgba(40,60,50,.22); color: var(--text); }
+  :root[data-theme="light"] #modal .hint, :root[data-theme="light"] #modal .modal-opts label, :root[data-theme="light"] .settings-pop .srow { color: var(--muted); }
+  :root[data-theme="light"] .readonly-note { background: rgba(0,0,0,.03); color: #4a5a50; }
+  :root[data-theme="light"] .perm { color: #7a4a12; border-color: rgba(176,106,44,.3);
+    background: linear-gradient(90deg, rgba(176,106,44,.14), rgba(176,106,44,.08)); }
+  :root[data-theme="light"] .family { background: rgba(62,125,82,.06); }
+  :root[data-theme="light"] .emp .sub2 { color: #8a948c; }
+  :root[data-theme="light"] .prov-status .chip.ok { color: #2f7d47; }
+  :root[data-theme="light"] .prov-status .chip.bad { color: #c0392b; }
 </style>
 </head>
 <body>
@@ -230,6 +289,7 @@
   <div class="tabs"><button id="tab-agents" class="tab on">🤖 Agent</button><button id="tab-sessions" class="tab">👁 Session thật</button><button id="tab-team" class="tab">👥 Nhóm</button></div>
   <button id="new-agent" class="primary">+ Nhân viên mới</button>
   <button id="close-all" style="display:none">✕ Đóng hết</button>
+  <button id="theme-btn" title="Chuyển Sáng/Tối">🌙</button>
   <button id="settings-btn" title="Cài đặt hiển thị">⚙</button>
   <div id="tokens">Tổng: <b>0</b> tokens</div>
   <div id="stats" class="stats"></div>
@@ -286,6 +346,6 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.6/Sortable.min.js"></script>
-<script src="app.js?v=21"></script>
+<script src="app.js?v=22"></script>
 </body>
 </html>

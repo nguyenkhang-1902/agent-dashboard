@@ -676,18 +676,22 @@ function restoreLayout() {
 function applySettings(s) {
   document.body.dataset.size = s.size || "md";
   document.body.dataset.anim = s.anim || "on";
+  document.documentElement.dataset.theme = s.theme || "dark";  // :root[data-theme] drives the light palette
+  const tb = $("theme-btn"); if (tb) tb.textContent = (s.theme === "light") ? "☀" : "🌙";
   document.querySelectorAll("#settings .seg").forEach((seg) => {
     const key = seg.dataset.key;
     seg.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.val === s[key]));
   });
 }
 function loadSettings() {
-  let s = { size: "md", anim: "on" };
+  let s = { size: "md", anim: "on", theme: "dark" };
   try { Object.assign(s, JSON.parse(localStorage.getItem(LS_SETTINGS) || "{}")); } catch (e) { }
   return s;
 }
+function saveSettings(s) { try { localStorage.setItem(LS_SETTINGS, JSON.stringify(s)); } catch (e) { } }
 function wireSettings() {
   const s = loadSettings(); applySettings(s);
+  $("theme-btn").onclick = () => { s.theme = s.theme === "light" ? "dark" : "light"; saveSettings(s); applySettings(s); };
   $("settings-btn").onclick = (e) => { e.stopPropagation(); $("settings").hidden = !$("settings").hidden; };
   document.addEventListener("click", (e) => { if (!$("settings").hidden && !$("settings").contains(e.target) && e.target !== $("settings-btn")) $("settings").hidden = true; });
   $("settings").querySelectorAll(".seg button").forEach((b) => {
