@@ -547,6 +547,8 @@ function addTeamBubble(ev) {
   b.appendChild(head); b.appendChild(msg);
   convo.appendChild(b);
   b.scrollIntoView({ behavior: "smooth", block: "end" });
+  // show who is working next so the gap between slow lead turns doesn't look frozen
+  if (ev.action !== "finalize" && ev.to_role) $("team-status").textContent = `⏳ ${ev.to_role} đang xử lý…`;
 }
 
 let teamBuilt = false;
@@ -609,7 +611,7 @@ function checkedMembers() {
     .map((cb) => ({ role: cb.dataset.role, provider: cb.value }));
 }
 function teamBusy(on) { $("team-go").disabled = on; $("team-auto").disabled = on; }
-function teamMaxTurns() { return Math.max(1, Math.min(12, parseInt($("team-maxturns").value, 10) || 6)); }
+function teamMaxTurns() { return Math.max(1, Math.min(12, parseInt($("team-maxturns").value, 10) || 5)); }
 async function runTeam(url, body, startMsg) {
   $("team-convo").textContent = ""; teamBusy(true);
   $("team-status").textContent = startMsg;
