@@ -201,6 +201,36 @@ def test_team_streams_steps_and_done(monkeypatch):
             assert evs[-1]["reason"] == "finalized"
 
 
+def test_team_auto_routes_task_to_members(monkeypatch):
+    # /team/auto: route() dựng members từ task -> chạy y hệt /team
+    from agent_dashboard import app as app_mod
+    from agent_dashboard.drivers import FakeDriver
+
+    monkeypatch.setattr(app_mod, "_available_providers",
+                        lambda: {"claude": True, "gemini": True, "codex": True})
+    scripts = {
+        "claude": ['{"action":"message","to_role":"researcher","message":"go"}',
+                   '{"action":"finalize","final_response":"done"}'],
+        "gemini": ['{"action":"message","to_role":"lead","message":"ok"}'],
+    }
+    monkeypatch.setattr(app_mod, "build_driver", lambda prov: FakeDriver(prov, scripts[prov]))
+
+    with TestClient(build()) as cl:
+        with cl.websocket_connect("/ws") as ws:
+            assert ws.receive_json()["type"] == "snapshot"
+            r = cl.post("/team/auto", json={"task": "tìm và tổng hợp dữ liệu nhiều nguồn"})
+            assert r.status_code == 200
+            evs = []
+            while True:
+                e = ws.receive_json()
+                evs.append(e)
+                if e["type"] == "team_done":
+                    break
+            steps = [e for e in evs if e["type"] == "team_step"]
+            assert any(s["provider"] == "gemini" for s in steps)  # researcher routed to gemini
+            assert evs[-1]["reason"] == "finalized"
+
+
 def test_message_to_busy_agent_returns_409():
     from agent_dashboard.types import AgentStatus
     mgr=AgentManager(lambda resume=None, cwd=None, model=None, fork_session=False: FakeClient([]), MemStore(), None, CostAggregator())

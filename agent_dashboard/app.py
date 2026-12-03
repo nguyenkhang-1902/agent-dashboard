@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from agent_dashboard import session_monitor
 from agent_dashboard.drivers import build_driver
 from agent_dashboard.manager import TooManyAgents
+from agent_dashboard.routing import route
 from agent_dashboard.team import TeamRuntime
 from agent_dashboard.worker import AgentBusy
 
@@ -65,6 +66,11 @@ class TeamBody(BaseModel):
     task: str
     members: dict[str, str]  # role -> provider ("claude" | "gemini" | "codex")
     lead: str
+    max_turns: int = 6
+
+
+class AutoTeamBody(BaseModel):
+    task: str
     max_turns: int = 6
 
 
@@ -183,8 +189,7 @@ def create_app(manager) -> FastAPI:
         result.update(dict(done))
         return result
 
-    @app.post("/team")
-    async def run_team(body: TeamBody):
+    async def _launch_team(body: TeamBody):
         if body.lead not in body.members:
             raise HTTPException(400, "lead phải nằm trong members")
         if team_running["v"]:
@@ -218,6 +223,17 @@ def create_app(manager) -> FastAPI:
 
         asyncio.create_task(drive())
         return {"ok": True}
+
+    @app.post("/team")
+    async def run_team(body: TeamBody):
+        return await _launch_team(body)
+
+    @app.post("/team/auto")
+    async def run_team_auto(body: AutoTeamBody):
+        r = route(body.task, _available_providers())
+        team = TeamBody(task=body.task, members=r["members"], lead=r["lead"],
+                        max_turns=body.max_turns)
+        return await _launch_team(team)
 
     @app.post("/agents/{agent_id}/message")
     async def send_message(agent_id: str, body: MessageBody):
